@@ -47,8 +47,8 @@ def points(group):
 
 ink, gray, green, red = '#1b2420', '#505c56', '#00843d', '#b00020'
 svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="865" viewBox="0 0 1080 865" role="img" aria-labelledby="title desc">',
-       '<title id="title">Optimization over time</title>',
-       '<desc id="desc">Each dot is a verified version. The horizontal axis measures minutes since the first verification started for each task. The vertical axis shows speed relative to the first implementation, measured in a separate benchmark.</desc>',
+       '<title id="title">Optimization progress</title>',
+       '<desc id="desc">Each dot is a verified version. The vertical axis shows speed relative to the first implementation, measured in a separate benchmark.</desc>',
        '<rect width="1080" height="865" fill="white"/>']
 
 
@@ -85,9 +85,6 @@ def panel(group, top, heading, subtitle, minutes, ticks, notes):
     for tick in ticks:
         text(left - 16, y(tick) + 6, f'{tick}×', 16, gray, anchor='end')
         line(left, y(tick), right, y(tick), '#a8bcb0' if tick == 1 else '#d9e4dc')
-    for tick in range(minutes + 1):
-        line(x(tick), base, x(tick), base + 6, '#a8bcb0', 1.2)
-        text(x(tick), base + 26, f'{tick} min' if tick == minutes else tick, 16, gray, anchor='middle')
     svg.append(f'<path d="{path}" fill="none" stroke="{green}" stroke-width="3.6" stroke-linejoin="round"/>')
     for i, label, tx, ty, align in notes:
         t, gain, _ = data[i]
@@ -95,18 +92,18 @@ def panel(group, top, heading, subtitle, minutes, ticks, notes):
         line(x(t), y(gain), tx - step * 8, ty - 6, '#83a08f', 1.25)
         text(tx, ty, f'{gain:.1f}×', 19, '#006735', True, align)
         text(tx + step * (77 if gain >= 100 else 66), ty, label, 18, anchor=align)
-    for t, gain, _ in data:
-        svg.append(f'<g><title>{t:.2f} min · {gain:.1f}× as fast as our first version</title>')
+    for i, (t, gain, _) in enumerate(data, 1):
+        svg.append(f'<g><title>Version {i} of {len(data)} · {gain:.1f}× as fast as our first version</title>')
         dot(x(t), y(gain))
         svg.append('</g>')
 
 
-text(45, 56, 'Optimization over time', 39, bold=True, serif=True)
+text(45, 56, 'Optimization progress', 39, bold=True, serif=True)
 dot(664, 47)
 text(679, 53, 'Verified version', 17)
 line(846, 47, 881, 47, green, 3.5)
 text(893, 53, 'Best so far', 17)
-text(46, 90, 'Each clock starts with the first verification run. We measured speedups separately over 21 rounds.', 18, gray)
+text(46, 90, 'Speedups are relative to the first version in each experiment and use the median of 21 rounds.', 18, gray)
 line(46, 111, 1034, 111, '#bdcec4')
 panel('large', 151, 'Conway’s Game of Life',
       '96 generations on a 1,024 × 1,024 grid, including conversion. Our first version updated one cell at a time.',
