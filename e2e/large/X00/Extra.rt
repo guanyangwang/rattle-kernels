@@ -1,0 +1,30 @@
+#[total]
+#[inline(always)]
+fn site(src: &[u8], i: usize) -> u8
+    requires { (length src.now ≡ 1048576) × (i < 1048576) }
+    ensures { result ≡ specs.cell (specs.tick (specs.view src.now) i) }
+{
+    let x = i % 1024;
+    let y = i / 1024;
+    let u = ((y + 1023) % 1024) * 1024;
+    let v = y * 1024;
+    let w = ((y + 1) % 1024) * 1024;
+    let l = (x + 1023) % 1024;
+    let r = (x + 1) % 1024;
+    rule(read(src, u + l), read(src, u + x), read(src, u + r),
+         read(src, v + l), read(src, v + x), read(src, v + r),
+         read(src, w + l), read(src, w + x), read(src, w + r))
+}
+
+#[total]
+fn step(src: &[u8], dst: &mut [u8])
+    requires { (length src.now ≡ 1048576) × (length dst.old ≡ 1048576) }
+    ensures { specs.complete dst.new (specs.tick (specs.view src.now)) }
+{
+    let mut i = 0usize;
+    while i < 1048576 {
+        dst[i] = site(src, i);
+        i += 1;
+    }
+}
+

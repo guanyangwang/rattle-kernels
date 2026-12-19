@@ -1,0 +1,70 @@
+use core::simd::{u32x8 as U, f32x8 as F};
+use core::simd::{StdFloat, u64x8 as W};
+use core::simd::prelude::*;
+
+#[total]
+#[inline(always)]
+fn estimate8(x: F) -> F
+    ensures { (k : ℕ) → k < 8 → specs.justified (specs.number x k) (specs.number result k) }
+{
+    let roots = x.sqrt();
+    F::splat(1.0f32) / roots
+}
+
+#[total]
+#[inline(always)]
+fn finish(raw:u32, guess:f32)->u32
+    requires { specs.justified (specs.bits32 raw) guess }
+    ensures { 1065353216 ≤ raw → raw < 1082130432 → specs.GoodSeed raw result }
+{
+    guess.to_bits()
+}
+
+#[total]
+#[inline(always)]
+fn guesses(xs: U) -> U
+    ensures { specs.estimates xs result }
+{
+    let a = xs.to_array();
+    let x = F::from_array([
+        f32::from_bits(a[0]),f32::from_bits(a[1]),f32::from_bits(a[2]),f32::from_bits(a[3]),
+        f32::from_bits(a[4]),f32::from_bits(a[5]),f32::from_bits(a[6]),f32::from_bits(a[7])
+    ]);
+    let r = estimate8(x).to_array();
+    U::from_array([
+        finish(a[0],r[0]),finish(a[1],r[1]),finish(a[2],r[2]),finish(a[3],r[3]),
+        finish(a[4],r[4]),finish(a[5],r[5]),finish(a[6],r[6]),finish(a[7],r[7])
+    ])
+}
+
+
+#[total]
+#[inline(always)]
+fn vector(xs:U,bits:U)->U
+    requires { specs.estimates xs bits }
+    ensures { specs.correct xs result 8 }
+{
+    let lo = xs - U::splat(0x3f000000);
+    let hi = xs.saturating_sub(U::splat(0x40000000));
+    let m = (lo + hi).cast::<u64>();
+    let g = (bits - U::splat(0x3e800000)).cast::<u64>();
+    let z = (g + g) - W::splat(1);
+    let mz = m * z;
+    let p = mz * z;
+    let q = p + ((mz + m) << W::splat(2));
+    let first = (p >> W::splat(63)).cast::<u32>();
+    let next = (q >> W::splat(63)).cast::<u32>();
+    let y = bits - U::splat(1) + first + next;
+    let offset = xs - U::splat(0x3f800000);
+    let valid = offset.simd_lt(U::splat(16777216));
+    valid.select(y,U::splat(0))
+}
+
+#[total]
+#[inline(always)]
+fn block(xs: U) -> U
+    ensures { specs.correct xs result 8 }
+{
+    vector(xs,guesses(xs))
+}
+

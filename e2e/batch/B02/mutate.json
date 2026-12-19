@@ -1,0 +1,1 @@
+{"wrong":[["rsqrt_bits(a[6])","rsqrt_bits(a[5])"]],"tail":[["rsqrt_bits(src[i])","rsqrt_bits(src[0])"]]}

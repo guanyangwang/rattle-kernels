@@ -1,0 +1,14 @@
+use core::simd::u32x8 as U;
+
+#[total]
+#[inline(always)]
+fn block(xs: U) -> U
+    ensures { specs.correct xs result 8 }
+{
+    let a = xs.to_array();
+    U::from_array([
+        rsqrt_bits(a[0]),rsqrt_bits(a[1]),rsqrt_bits(a[2]),rsqrt_bits(a[3]),
+        rsqrt_bits(a[4]),rsqrt_bits(a[5]),rsqrt_bits(a[6]),rsqrt_bits(a[7])
+    ])
+}
+

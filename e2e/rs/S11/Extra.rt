@@ -1,0 +1,40 @@
+#[total]
+#[inline(always)]
+fn estimate(raw: u32) -> u64
+    requires { (1065353216 ≤ raw) × (raw < 1082130432) }
+    ensures { specs.Close (specs.decode raw) result }
+{
+    let wide = ((raw as u64) + 7516192768) * 536870912;
+    let x = core::num::MaybeNan::<f64>::new(f64::from_bits(wide));
+    let reciprocal = core::num::MaybeNan::<f64>::new(1.0f64) / x.sqrt();
+    let bits = reciprocal.to_bits();
+    bits - 0x3fd0000000000000
+}
+
+#[total]
+#[inline(always)]
+fn adjust(m: u32, g: u32) -> u32
+    requires { specs.valid m × specs.Near m g }
+    ensures { specs.bracket m result }
+{
+    let z = (2 * g - 1) as u64;
+    let p = ((m as u64) * z).wrapping_mul(z);
+    let q = p.wrapping_add(8 * (m as u64) * (g as u64));
+    let first = (p >> 63) as u32;
+    let next = (q >> 63) as u32;
+    g - 1 + first + next
+}
+
+#[total]
+#[inline(always)]
+fn narrow(m:u32,d:u64) -> u32
+    requires { specs.valid m × specs.Close m d }
+    ensures { specs.bracket m result }
+{
+    let midpoint = d + 268435456;
+    let g = (midpoint >> 29) as u32;
+    let phase = midpoint % 536870912;
+    if phase >= 2 && phase <= 536870910 { return g; }
+    adjust(m,g)
+}
+

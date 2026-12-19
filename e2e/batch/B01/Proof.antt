@@ -1,0 +1,43 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.rsqrt_core.specs use initial, bounded, decode-valid, encoded, gap, estimate-bound, Seed, wrap-pair
+from Rattle.rsqrt_core.crate.needs use estimate-overflow_sub-result-goal, estimate-returns-goal
+from std.Path use refl, ◌≡◌, ◌∙◌
+from RattleIeee.Float use binary32, canonicalize
+from RattleIeee.Bits use of_bits
+from Rattle.rsqrt_core.specs use empty, extend
+from Rattle.rsqrt_core.crate.needs use rsqrt_batch-loop-i-preserved-goal
+from native.List use length-set, get_elem?-eq-get_or
+from std.Path use sym
+pub ruleset default_tactic = (auto, empty, extend, initial, bounded, decode-valid, encoded, gap, wrap-pair)
+
+pub estimate-overflow_sub-result {𝓁} : estimate-overflow_sub-result-goal {𝓁}
+estimate-overflow_sub-result known =
+    let raw = known.args.raw in
+    let bits = known.to_bits-bits.result in
+    let eq : canonicalize (of_bits binary32 bits) ≡ Seed raw =
+        known.to_bits-bits.ensures.value ∙ known.reciprocal.is ∙
+        rw (known.new.ensures.value, known.sqrt.ensures.value, known.new-x.ensures.value, known.from_bits.ensures.value) refl in
+    let valid = estimate-bound raw bits known.requires.0 known.requires.1 known.to_bits-bits.range eq in
+    omega only valid.0
+
+pub estimate-returns {𝓁} : estimate-returns-goal {𝓁}
+estimate-returns known =
+    let raw = known.args.raw in
+    let bits = known.to_bits-bits.result in
+    let eq : canonicalize (of_bits binary32 bits) ≡ Seed raw =
+        known.to_bits-bits.ensures.value ∙ known.reciprocal.is ∙
+        rw (known.new.ensures.value, known.sqrt.ensures.value, known.new-x.ensures.value, known.from_bits.ensures.value) refl in
+    (estimate-bound raw bits known.requires.0 known.requires.1 known.to_bits-bits.range eq).2
+
+pub rsqrt_batch-loop-i-preserved {𝓁} : rsqrt_batch-loop-i-preserved-goal {𝓁}
+rsqrt_batch-loop-i-preserved known =
+    let old = known.loop-i in
+    let inv = old.invariant in
+    let lt = rw known.len-3.ensures.value at known.loop-i-test.is in
+    let src = known.args.src.now in
+    (omega only (known.i.is, lt), length-set _ _ _ ∙ inv.1,
+     rw known.i.is (extend src old.dst old.i known.element-src.value known.rsqrt_bits-dst.result
+        (omega only (inv.1, lt)) inv.2 (grind_qf only (known.element-src.is, get_elem?-eq-get_or src 0 lt))
+        known.rsqrt_bits-dst.ensures.value))

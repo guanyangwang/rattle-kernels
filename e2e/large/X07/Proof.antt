@@ -1,0 +1,239 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.life_core.specs use empty, put, self, nobody, write-word, byte-closed, into-words, from-words, outside
+from Rattle.life_core.specs use fresh, add-bit, filled, bit-read, all-bits, p-start, p-more, p-two, p-end
+from Rattle.life_core.crate.needs use pack-loop-j-preserved-goal, evolve-returns-goal
+from RattleGenerated.Prelude use refl, ◌≡◌, ◌+◌, ◌<◌, ◌⊎◌, inl, inr
+from std.Path use ◌∙◌
+from native.List use length-set
+from Rattle.life_core.specs use tick, view, pv
+from Rattle.life_core.crate.needs use make_word-returns-goal, spread-returns-goal, unpack-loop-i-preserved-goal
+from Rattle.life_core.specs use cell, word-ok, prefix, lane
+from Prim.Native.Nat use ℕ, ◌*◌, ◌/◌, ◌%◌, ◌-◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Numbers.Simd use
+    get_or-zip_with, test_bit-bitmask, get_or-low_bits, get_or-select_lanes, length-low_bits
+from Rattle.core.specs.Numbers.Simd use bitmask, low_bits, select_lanes, zip_with
+from native.Bool use eqb
+from native.Bits use test_bit, test_bit_def
+from native.List use
+    get_or, get_or-replicate, get_or-take, get_or-drop, length, length-drop, length-replicate,
+    length-take_of_le, replicate, take, drop, get_or-append, get_or-append_right, get_elem?-eq-get_or
+from std.List use List, ◌++◌
+from std.Path use ap, sym
+from std.Bool use false
+from Rattle.core.specs.Lemmas.Numbers.Simd use lanes
+from Rattle.life_core.specs use vector-step, around, output, placed, four, quad
+from Rattle.core.specs.Numbers.Simd use Picks
+from RattleGenerated.Prelude use Some, bit_xor, bit_or, bit_and
+from native.List use get_elem?, length-append
+from Rattle.life_core.crate.needs use strip-loop-j-preserved-goal, west-returns-goal, east-returns-goal, network-returns-goal
+from Rattle.life_core.specs use words, left64, right64, logical, phys, across, before
+from Rattle.core.specs.Numbers.Simd use unsigned
+from Rattle.life_core.crate.needs use prev-returns-goal, next-returns-goal
+pub ruleset default_tactic = (auto, vector-step, lanes, with_elements, empty, put, self, nobody, write-word, byte-closed, into-words, from-words, outside, fresh, add-bit, filled, bit-read, all-bits, p-start, p-more, p-two, p-end)
+
+pub pack-loop-j-preserved {𝓁} : pack-loop-j-preserved-goal {𝓁}
+pack-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let lt = known.loop-j-test.is in
+    (omega only (known.j.is, lt), length-set _ _ _ ∙ inv.1,
+     rw known.j.is (write-word known.loop-j.dst (view known.args.src.now) known.loop-j.j known.make_word-dst.result
+         (omega only (lt, inv.1)) inv.2 known.make_word-dst.ensures.value))
+
+pub evolve-returns {𝓁} : evolve-returns-goal {𝓁}
+evolve-returns known legal =
+    let inv = known.loop-count.invariant in
+    let gt : 0 < known.args.t = grind_qf only known.if-t-eq0.is in
+    rw known.end-dst (elim known.if-count-t.branch [
+      inl way ↦
+        let odd : known.args.t ≡ known.loop-count.count + 1 =
+            omega only (known.loop-count-test.is, way.if-count-t.is) in
+        let last = p-more known.args.src.now _ _ known.loop-count.count inv.3 way.sweep-then-count-t.ensures.value in
+        rw way.dst-is (p-end _ _ _ _ gt (rw odd last) way.unpack.ensures.value)
+    | inr way ↦
+        let even : known.args.t ≡ known.loop-count.count = omega only (inv.0, way.if-count-t.is) in
+        rw way.dst-is (p-end _ _ _ _ gt (rw even inv.3) way.unpack-else-count-t.ensures.value)
+    ])
+
+pack-mask : (xs : List ℕ) (j : ℕ) → length xs ≡ 1048576 → j < 16384 →
+    word-ok (bitmask (zip_with eqb (take 64 (drop (j * 64) xs)) (replicate 64 1))) (view xs) j
+pack-mask xs j len bound i below =
+    let s = j * 64 in
+    let n = drop s xs in
+    let long : 64 ≤ length n = omega only (length-drop s xs, len, bound) in
+    test_bit-bitmask _ i ∙ get_or-zip_with eqb (take 64 n) (replicate 64 1) i 0 0 false
+        (omega only (below, length-take_of_le 64 n long)) (omega only (below, length-replicate {A = ℕ} 64 1))
+    ∙ λ k. eqb ((get_or-take 64 n i 0 below ∙ get_or-drop s xs i 0) k) (get_or-replicate {A = ℕ} 1 0 64 below k)
+
+pub make_word-returns {𝓁} : make_word-returns-goal {𝓁}
+make_word-returns known =
+    rw (known.to_bitmask.ensures.bits, known.simd_eq.ensures.value, known.splat.ensures.value,
+        known.from_slice-bytes.ensures.value, known.index.ensures.value)
+       (pack-mask known.args.src.now known.args.j known.requires.0 known.requires.1)
+
+spread-lane : (v i : ℕ) → i < 64 →
+    lane (select_lanes (low_bits 64 v) (replicate 64 1) (replicate 64 0)) i ≡ cell (test_bit v i)
+spread-lane v i small =
+    get_or-select_lanes (low_bits 64 v) (replicate 64 1) (replicate 64 0) i 0
+       (omega only (length-low_bits 64 v, small))
+       (omega only (length-replicate {A = ℕ} 64 1, small)) (omega only (length-replicate {A = ℕ} 64 0, small)) ∙
+      rw (get_or-replicate {A = ℕ} 1 0 64 small, get_or-replicate {A = ℕ} 0 0 64 small)
+          (ap cell (get_or-low_bits 64 v i false small ∙ sym (test_bit_def v i)))
+
+pub spread-returns {𝓁} : spread-returns-goal {𝓁}
+spread-returns known i small =
+    rw (known.select.ensures.value, known.from_bitmask-mask.ensures.value, known.splat.ensures.value,
+        known.splat-2.ensures.value) (spread-lane known.args.v i small)
+
+copy-chunk : (xs dst chunk rest : List ℕ) (i : ℕ) →
+    i < 16384 → length dst ≡ 1048576 → length chunk ≡ 64 → prefix dst (pv xs) (i * 64) →
+    ((k : ℕ) → k < 64 → lane chunk k ≡ cell (test_bit (get_or xs (phys i) 0) k)) →
+    prefix (take (i * 64) dst ++ (chunk ++ rest)) (pv xs) ((i + 1) * 64)
+copy-chunk xs dst chunk rest i ok dstlen datalen earlier digits j below =
+    let off = i * 64 in
+    let len = length-take_of_le off dst (omega only (dstlen, ok)) in
+    let cases : (j < off) ⊎ (off ≤ j) = omega in
+    elim cases [
+      inl before ↦
+        get_or-append (take off dst) _ 0 j (omega only (before, len))
+         ∙ get_or-take off dst j 0 before ∙ earlier j before
+    | inr reached ↦
+        let k = j - length (take off dst) in
+        let index : j / 64 ≡ i = omega only (reached, below) in
+        let lane-id : j % 64 ≡ k = omega only (len, reached, below) in
+        let kl : k < 64 = omega only (len, reached, below) in
+        get_or-append_right (take off dst) (chunk ++ rest) 0 j (omega only (reached, len))
+         ∙ get_or-append chunk rest 0 k (omega only (kl, datalen)) ∙ rw (index, lane-id) (digits k kl)
+    ]
+
+pub unpack-loop-i-preserved {𝓁} : unpack-loop-i-preserved-goal {𝓁}
+unpack-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let lt = known.loop-i-test.is in
+    let src = known.args.src.now in
+    let i = known.loop-i.i in
+    let read : known.element-src.value ≡ get_or src (phys i) 0 =
+        grind_qf only (lt, known.element-src.is, get_elem?-eq-get_or src 0 {n = phys i} (omega only (known.requires.0, lt))) in
+    (omega only (known.i.is, lt), known.borrow-index.length ∙ inv.1,
+     rw (known.i.is, known.index.ensures.value.1, known.end-value, known.copy_to_slice.ensures.value)
+       (copy-chunk src known.loop-i.dst known.spread-bytes.result _ i lt inv.1
+          known.spread-bytes.range-length inv.2 (rw (← read) known.spread-bytes.ensures.value)))
+
+copy-quad : (dst chunk rest src : List ℕ) (j : ℕ) → j < 4096 → length dst ≡ 16384 →
+    length chunk ≡ 4 → words dst (tick (pv src)) (j * 4) → quad chunk (tick (pv src)) (j * 4) →
+    words (take (j * 4) dst ++ (chunk ++ rest)) (tick (pv src)) ((j + 1) * 4)
+copy-quad dst chunk rest src j lt size width earlier current i bound =
+    let off = j * 4 in
+    let len = length-take_of_le off dst (omega only (size, lt)) in
+    let cases : (i < off) ⊎ (off ≤ i) = omega in
+    elim cases [
+      inl before ↦
+        rw (get_or-append (take off dst) (chunk ++ rest) 0 i (omega only (before, len)),
+            get_or-take off dst i 0 before) (earlier i before)
+    | inr reached ↦
+        let k = i - length (take off dst) in
+        let index : off + k ≡ i = omega only (reached, len) in
+        let kl : k < 4 = omega only (len, reached, bound) in
+        rw (get_or-append_right (take off dst) (chunk ++ rest) 0 i (omega only (reached, len)),
+            get_or-append chunk rest 0 k (omega only (kl, width))) (rw index at (current k kl))
+    ]
+
+pub strip-loop-j-preserved {𝓁} : strip-loop-j-preserved-goal {𝓁}
+strip-loop-j-preserved known =
+    let old = known.loop-j in
+    let inv = old.invariant in
+    let lt = known.loop-j-test.is in
+    let s = known.args.s in
+    let row = s * 1024 + old.j in
+    let idx : old.j % 1024 ≡ old.j = omega only lt in
+    let prev : before known.j.result ≡ old.j % 1024 = omega only (lt, known.j.is) in
+    let lower = known.fetch-bot.ensures.value in
+    let exact = across known.args.src.now s old.j old.top.1 old.mid.1 known.fetch-bot.result.1
+        known.combine-line.result known.requires.2 lt inv.3 (rw idx at inv.4) lower.0 known.combine-line.ensures.value in
+    let step : s * 1024 + known.j.result ≡ row + 1 = omega only known.j.is in
+    (omega only (known.j.is, lt), known.borrow-index.length ∙ inv.1,
+     rw (step, known.index.ensures.value.1, known.end-value, known.copy_to_slice.ensures.value)
+       (copy-quad old.dst known.combine-line.result _ known.args.src.now row (omega only (known.requires.2, lt)) inv.1
+          known.combine-line.range-length inv.2 exact),
+     rw prev inv.4, rw known.j.is lower.0, inv.6, lower.1)
+
+zip : (op : ℕ → ℕ → ℕ) (a b c : List ℕ) (i : ℕ) →
+    length a ≡ 4 → length b ≡ 4 → i < 4 → c ≡ zip_with op a b →
+    lane c i ≡ op (lane a i) (lane b i)
+zip op a b c i aa bb lt eq =
+    rw eq (get_or-zip_with op a b i 0 0 0 (omega only (aa,lt)) (omega only (bb,lt)))
+
+pub west-returns {𝓁} : west-returns-goal {𝓁}
+west-returns known k small =
+    let z0 = zip (unsigned 64).shl known.args.v known.splat.result known.shl.result k known.ranges.v-length known.splat.range-length small known.shl.ensures.value in
+    let z1 = zip (unsigned 64).shr known.args.prev known.splat-2.result known.shr.result k known.ranges.prev-length known.splat-2.range-length small known.shr.ensures.value in
+    let z2 = zip bit_or known.shl.result known.shr.result known.bitor.result k known.shl.range-length known.shr.range-length small known.bitor.ensures.value in
+    let one : lane known.splat.result k ≡ 1 = rw known.splat.ensures.value (get_or-replicate 1 0 4 small) in
+    let top : lane known.splat-2.result k ≡ 63 = rw known.splat-2.ensures.value (get_or-replicate 63 0 4 small) in
+    rw (z2, z1, z0, one, top) refl
+
+pub east-returns {𝓁} : east-returns-goal {𝓁}
+east-returns known k small =
+    let z0 = zip (unsigned 64).shr known.args.v known.splat.result known.shr.result k known.ranges.v-length known.splat.range-length small known.shr.ensures.value in
+    let z1 = zip (unsigned 64).shl known.args.next known.splat-2.result known.shl.result k known.ranges.next-length known.splat-2.range-length small known.shl.ensures.value in
+    let z2 = zip bit_or known.shr.result known.shl.result known.bitor.result k known.shr.range-length known.shl.range-length small known.bitor.ensures.value in
+    let one : lane known.splat.result k ≡ 1 = rw known.splat.ensures.value (get_or-replicate 1 0 4 small) in
+    let top : lane known.splat-2.result k ≡ 63 = rw known.splat-2.ensures.value (get_or-replicate 63 0 4 small) in
+    rw (z2, z1, z0, one, top) refl
+
+pub network-returns {𝓁} : network-returns-goal {𝓁}
+network-returns known k small =
+    let z0 = zip bit_xor known.args.a known.args.b known.bitxor-ab.result k known.ranges.a-length known.ranges.b-length small known.bitxor-ab.ensures.value in
+    let z1 = zip bit_xor known.args.g known.args.h known.bitxor-gh.result k known.ranges.g-length known.ranges.h-length small known.bitxor-gh.ensures.value in
+    let z2 = zip bit_and known.args.a known.args.b known.bitand.result k known.ranges.a-length known.ranges.b-length small known.bitand.ensures.value in
+    let z3 = zip bit_and known.bitxor-ab.result known.args.c known.bitand-2.result k known.bitxor-ab.range-length known.ranges.c-length small known.bitand-2.ensures.value in
+    let z4 = zip bit_or known.bitand.result known.bitand-2.result known.bitor-hi1.result k known.bitand.range-length known.bitand-2.range-length small known.bitor-hi1.ensures.value in
+    let z5 = zip bit_and known.args.g known.args.h known.bitand-3.result k known.ranges.g-length known.ranges.h-length small known.bitand-3.ensures.value in
+    let z6 = zip bit_and known.bitxor-gh.result known.args.i known.bitand-4.result k known.bitxor-gh.range-length known.ranges.i-length small known.bitand-4.ensures.value in
+    let z7 = zip bit_or known.bitand-3.result known.bitand-4.result known.bitor-hi2.result k known.bitand-3.range-length known.bitand-4.range-length small known.bitor-hi2.ensures.value in
+    let z8 = zip bit_xor known.bitxor-ab.result known.args.c known.bitxor-lo1.result k known.bitxor-ab.range-length known.ranges.c-length small known.bitxor-lo1.ensures.value in
+    let z9 = zip bit_xor known.bitxor-gh.result known.args.i known.bitxor-lo2.result k known.bitxor-gh.range-length known.ranges.i-length small known.bitxor-lo2.ensures.value in
+    let z10 = zip bit_xor known.args.d known.args.f known.bitxor-sides.result k known.ranges.d-length known.ranges.f-length small known.bitxor-sides.ensures.value in
+    let z11 = zip bit_and known.args.d known.args.f known.bitand-hi3.result k known.ranges.d-length known.ranges.f-length small known.bitand-hi3.ensures.value in
+    let z12 = zip bit_xor known.bitxor-lo1.result known.bitxor-lo2.result known.bitxor-mix.result k known.bitxor-lo1.range-length known.bitxor-lo2.range-length small known.bitxor-mix.ensures.value in
+    let z13 = zip bit_and known.bitxor-lo1.result known.bitxor-lo2.result known.bitand-5.result k known.bitxor-lo1.range-length known.bitxor-lo2.range-length small known.bitand-5.ensures.value in
+    let z14 = zip bit_and known.bitxor-mix.result known.bitxor-sides.result known.bitand-6.result k known.bitxor-mix.range-length known.bitxor-sides.range-length small known.bitand-6.ensures.value in
+    let z15 = zip bit_or known.bitand-5.result known.bitand-6.result known.bitor-hi4.result k known.bitand-5.range-length known.bitand-6.range-length small known.bitor-hi4.ensures.value in
+    let z16 = zip bit_xor known.bitxor-mix.result known.bitxor-sides.result known.bitxor-odd.result k known.bitxor-mix.range-length known.bitxor-sides.range-length small known.bitxor-odd.ensures.value in
+    let z17 = zip bit_xor known.bitor-hi1.result known.bitor-hi2.result known.bitxor.result k known.bitor-hi1.range-length known.bitor-hi2.range-length small known.bitxor.ensures.value in
+    let z18 = zip bit_xor known.bitand-hi3.result known.bitor-hi4.result known.bitxor-2.result k known.bitand-hi3.range-length known.bitor-hi4.range-length small known.bitxor-2.ensures.value in
+    let z19 = zip bit_xor known.bitxor.result known.bitxor-2.result known.bitxor-3.result k known.bitxor.range-length known.bitxor-2.range-length small known.bitxor-3.ensures.value in
+    let z20 = zip bit_or known.bitxor-odd.result known.args.e known.bitor.result k known.bitxor-odd.range-length known.ranges.e-length small known.bitor.ensures.value in
+    let z21 = zip bit_and known.bitxor-3.result known.bitor.result known.bitand-pass.result k known.bitxor-3.range-length known.bitor.range-length small known.bitand-pass.ensures.value in
+    let z22 = zip bit_and known.bitor-hi1.result known.bitor-hi2.result known.bitand-7.result k known.bitor-hi1.range-length known.bitor-hi2.range-length small known.bitand-7.ensures.value in
+    let z23 = zip bit_and known.bitand-hi3.result known.bitor-hi4.result known.bitand-8.result k known.bitand-hi3.range-length known.bitor-hi4.range-length small known.bitand-8.ensures.value in
+    let z24 = zip bit_or known.bitand-7.result known.bitand-8.result known.bitor-over.result k known.bitand-7.range-length known.bitand-8.range-length small known.bitor-over.ensures.value in
+    let z25 = zip bit_and known.bitand-pass.result known.bitor-over.result known.bitand-9.result k known.bitand-pass.range-length known.bitor-over.range-length small known.bitand-9.ensures.value in
+    let z26 = zip bit_xor known.bitand-pass.result known.bitand-9.result known.bitxor-4.result k known.bitand-pass.range-length known.bitand-9.range-length small known.bitxor-4.ensures.value in
+    cc only (z0, z1, z2, z3, z4, z5, z6, z7, z8, z9, z10, z11, z12, z13, z14, z15, z16, z17, z18, z19, z20, z21, z22, z23, z24, z25, z26)
+
+rot : (xs vs : List ℕ) (n i : ℕ) → length xs ≡ 4 → length vs ≡ 4 →
+    Picks 4 vs (xs ++ xs) (λ k. n + k) → n < 4 → i < 4 →
+    lane vs i ≡ lane xs ((i + n) % 4)
+rot xs vs n i len width permuted amount ok =
+    let l : n + i < length (xs ++ xs) = omega only (amount, ok, length-append xs xs, len) in
+    let pick : get_or vs i 0 ≡ get_or (xs ++ xs) (n + i) 0 =
+        grind_qf only (get_elem?-eq-get_or vs 0 {n = i} (omega only (ok, width)),
+          get_elem?-eq-get_or (xs ++ xs) 0 l, permuted i ok) in
+    let split : (n + i < 4) ⊎ (4 ≤ n + i) = omega in
+    pick ∙ elim split [
+      inl low ↦ get_or-append xs xs 0 (n + i) (omega only (low, len))
+          ∙ ap (λ k. get_or xs k 0) (omega only low)
+    | inr high ↦ get_or-append_right xs xs 0 (n + i) (omega only (high, len))
+          ∙ ap (λ k. get_or xs k 0) (omega only (high, ok, amount, len))
+    ]
+
+pub prev-returns {𝓁} : prev-returns-goal {𝓁}
+prev-returns known k small =
+    rot known.args.v known.rotate_elements_right.result 3 k known.ranges.v-length known.rotate_elements_right.range-length known.rotate_elements_right.ensures.value omega small
+
+pub next-returns {𝓁} : next-returns-goal {𝓁}
+next-returns known k small =
+    rot known.args.v known.rotate_elements_left.result 1 k known.ranges.v-length known.rotate_elements_left.range-length known.rotate_elements_left.ensures.value omega small
+

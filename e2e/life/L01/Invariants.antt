@@ -1,0 +1,27 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.life_core.crate.given use row-given, step-given, evolve-given
+from Rattle.life_core.specs use view, tick, prefix, evolved, before, column
+from RattleGenerated.Prelude use length, ◌≡◌, ◌≤◌, ◌-◌, ◌+◌, ◌*◌, ◌<◌
+abbrev pub row {𝓁} : row-given {𝓁, _}
+row = record {
+    loop-x = λ now. (now.x ≤ 256) × (length now.dst.old ≡ 65536) ×
+        prefix now.dst.old (tick (view now.src.now)) (now.y * 256 + now.x) ×
+        (now.left ≡ column (view now.src.now) now.y (before now.x)) ×
+        (now.x < 256 → now.mid ≡ column (view now.src.now) now.y now.x);
+    loop-x-measure = λ now. 256 - now.x;
+}
+
+abbrev pub step {𝓁} : step-given {𝓁, _}
+step = record {
+    loop-y = λ now. (now.y ≤ 256) × (length now.dst.old ≡ 65536) ×
+        prefix now.dst.old (tick (view now.src.now)) (now.y * 256);
+    loop-y-measure = λ now. 256 - now.y;
+}
+
+abbrev pub evolve {𝓁} : evolve-given {𝓁, _}
+evolve = record {
+    loop-count = λ now. (now.count ≤ now.t) × (now.t ≤ 96) × (length now.tmp.old ≡ 65536) ×
+        evolved now.src.now now.dst.old now.count;
+    loop-count-measure = λ now. now.t - now.count;
+}

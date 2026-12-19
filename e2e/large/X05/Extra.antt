@@ -1,0 +1,369 @@
+-- Gates shared between the truth table and the packed natural number.
+abbrev pub circuit : {A : Type 0} → (A → A → A) → (A → A → A) → (A → A → A)
+    → (a b c d e f g h i : A) → A
+circuit x y z a b c d e f g h i =
+    let ab = x a b in
+    let gh = x g h in
+    let hi1 = z (y a b) (y ab c) in
+    let hi2 = z (y g h) (y gh i) in
+    let lo1 = x ab c in
+    let lo2 = x gh i in
+    let sides = x d f in
+    let hi3 = y d f in
+    let mix = x lo1 lo2 in
+    let hi4 = z (y lo1 lo2) (y mix sides) in
+    let odd = x mix sides in
+    let pass = y (x (x hi1 hi2) (x hi3 hi4)) (z odd e) in
+    let over = z (y hi1 hi2) (y hi3 hi4) in
+    x pass (y pass over)
+
+abbrev pub word : (a b c d e f g h i : ℕ) → ℕ
+word = circuit bit_xor bit_and bit_or
+
+abbrev pub gates : (a b c d e f g h i : Bool) → Bool
+gates = circuit (λ x y. not (beq x y)) ◌&&◌ ◌||◌
+
+abbrev both : (Bool → Bool) → Bool
+both f = f false && f true
+
+at-bit : (p : Bool → Bool) → both p ≡ true → (x : Bool) → p x ≡ true
+at-bit p h false = ((and-eq-true_iff (p false) (p true)).0 h).0
+at-bit p h true = ((and-eq-true_iff (p false) (p true)).0 h).1
+
+agree : (u v : Bool) → beq u v ≡ true → u ≡ v
+agree u v h = grind_qf
+
+abbrev good : (a b c d e f g h i : Bool) → Bool
+good a b c d e f g h i = beq (gates a b c d e f g h i) (rule a b c d e f g h i)
+abbrev check8 : (a b c d e f g h : Bool) → Bool
+check8 a b c d e f g h = both (good a b c d e f g h)
+abbrev check7 : (a b c d e f g : Bool) → Bool
+check7 a b c d e f g = both (check8 a b c d e f g)
+abbrev check6 : (a b c d e f : Bool) → Bool
+check6 a b c d e f = both (check7 a b c d e f)
+abbrev check5 : (a b c d e : Bool) → Bool
+check5 a b c d e = both (check6 a b c d e)
+abbrev check4 : (a b c d : Bool) → Bool
+check4 a b c d = both (check5 a b c d)
+abbrev check3 : (a b c : Bool) → Bool
+check3 a b c = both (check4 a b c)
+abbrev check2 : (a b : Bool) → Bool
+check2 a b = both (check3 a b)
+abbrev check1 : (a : Bool) → Bool
+check1 a = both (check2 a)
+abbrev check0 : Bool
+check0  = both (check1)
+
+checked : check0 ≡ true
+checked = refl
+
+pub truth : (a b c d e f g h i : Bool) → gates a b c d e f g h i ≡ rule a b c d e f g h i
+truth a b c d e f g h i =
+    let ok0 = at-bit (check1) checked a in
+    let ok1 = at-bit (check2 a) ok0 b in
+    let ok2 = at-bit (check3 a b) ok1 c in
+    let ok3 = at-bit (check4 a b c) ok2 d in
+    let ok4 = at-bit (check5 a b c d) ok3 e in
+    let ok5 = at-bit (check6 a b c d e) ok4 f in
+    let ok6 = at-bit (check7 a b c d e f) ok5 g in
+    let ok7 = at-bit (check8 a b c d e f g) ok6 h in
+    let ok8 = at-bit (good a b c d e f g h) ok7 i in
+    agree (gates a b c d e f g h i) (rule a b c d e f g h i) ok8
+
+-- No bound on k or the words is needed. All operations are lane-local.
+pub lane-correct : (a b c d e f g h i k : ℕ) →
+    test_bit (word a b c d e f g h i) k ≡
+    rule (test_bit a k) (test_bit b k) (test_bit c k)
+         (test_bit d k) (test_bit e k) (test_bit f k)
+         (test_bit g k) (test_bit h k) (test_bit i k)
+lane-correct a b c d e f g h i k =
+    simp (test_bit-bit_xor, test_bit-bit_and, test_bit-bit_or)
+      (truth (test_bit a k) (test_bit b k) (test_bit c k)
+             (test_bit d k) (test_bit e k) (test_bit f k)
+             (test_bit g k) (test_bit h k) (test_bit i k))
+
+-- What the two machine shifts on neighbouring 64-bit words mean.
+
+abbrev pub left64 : ℕ → ℕ → ℕ
+left64 prev cur = bit_or (cur * 2 ^ 1 % 2 ^ 64) (prev / 2 ^ 63)
+
+abbrev pub right64 : ℕ → ℕ → ℕ
+right64 cur next = bit_or (cur / 2 ^ 1) (next * 2 ^ 63 % 2 ^ 64)
+
+outside64 : (n k : ℕ) → n < 2 ^ 64 → 64 ≤ k → test_bit n k ≡ false
+outside64 n k below above =
+    ap (λ x. test_bit x k) (sym (mod-eq_of_lt below)) ∙ test_bit-mod-two-pow 64 n k ∙ grind_qf
+
+pub left-correct : (prev cur k : ℕ) → prev < 2 ^ 64 → k < 64 →
+    test_bit (left64 prev cur) k ≡ cond (eqb k 0) (test_bit prev 63) (test_bit cur (k - 1))
+left-correct prev cur k limit below =
+    rw (test_bit-bit_or, test_bit-mod-two-pow 64 (cur * 2 ^ 1) k,
+        test_bit-mul-two-pow 1 cur k, test_bit-div-two-pow 63 prev k)
+        (grind_qf (outside64 prev (63 + k) limit))
+
+pub right-correct : (cur next k : ℕ) → cur < 2 ^ 64 → k < 64 →
+    test_bit (right64 cur next) k ≡ cond (eqb k 63) (test_bit next 0) (test_bit cur (k + 1))
+right-correct cur next k limit below =
+    rw (test_bit-bit_or, test_bit-div-two-pow 1 cur k,
+        test_bit-mod-two-pow 64 (next * 2 ^ 63) k, test_bit-mul-two-pow 63 next k)
+        (grind_qf (outside64 cur (1 + k) limit))
+
+-- The full neighbourhood of the middle word of a 3x3 block of words.
+abbrev pub block : (a b c d e f g h i : ℕ) → ℕ
+block a b c d e f g h i =
+    word (left64 a b) b (right64 b c) (left64 d e) e (right64 e f) (left64 g h) h (right64 h i)
+
+abbrev pub west : ℕ → ℕ → ℕ → Bool
+west p w k = cond (eqb k 0) (test_bit p 63) (test_bit w (k - 1))
+
+abbrev pub east : ℕ → ℕ → ℕ → Bool
+east w n k = cond (eqb k 63) (test_bit n 0) (test_bit w (k + 1))
+
+pub block-correct : (a b c d e f g h i k : ℕ) →
+    a < 2 ^ 64 → b < 2 ^ 64 → d < 2 ^ 64 → e < 2 ^ 64 →
+    g < 2 ^ 64 → h < 2 ^ 64 → k < 64 →
+    test_bit (block a b c d e f g h i) k ≡
+    rule (west a b k) (test_bit b k) (east b c k)
+         (west d e k) (test_bit e k) (east e f k)
+         (west g h k) (test_bit h k) (east h i k)
+block-correct a b c d e f g h i k ha hb hd he hg hh hk =
+    lane-correct (left64 a b) b (right64 b c) (left64 d e) e (right64 e f)
+                 (left64 g h) h (right64 h i) k
+    ∙ λ t. rule (left-correct a b k ha hk t) (test_bit b k) (right-correct b c k hb hk t)
+                (left-correct d e k hd hk t) (test_bit e k) (right-correct e f k he hk t)
+                (left-correct g h k hg hk t) (test_bit h k) (right-correct h i k hh hk t)
+
+-- Transpose into four consecutive strips of 1024 four-lane vectors.
+-- The extra high term ensures pv is zero beyond the last pixel.
+abbrev pub phys : ℕ → ℕ
+phys j = j % 4 * 4096 + (j / 16) * 4 + (j / 4) % 4 + (j / 16384) * 16384
+
+abbrev pub logical : ℕ → ℕ
+logical j = j / 4 % 1024 * 16 + j % 4 * 4 + j / 4096
+
+pub inside-word : (i : ℕ) → i < 16384 → phys i < 16384
+inside-word i h = omega
+
+pub invert : (i : ℕ) → i < 16384 → logical (phys i) ≡ i
+invert i h = omega
+
+pub invert-back : (i : ℕ) → i < 16384 → phys (logical i) ≡ i
+invert-back i h = omega
+
+abbrev pub pv : List ℕ → Board
+pv xs i = test_bit (get_or xs (phys (i / 64)) 0) (i % 64)
+
+abbrev pub word-ok : ℕ → Board → ℕ → Type 0
+word-ok v b j = (k : ℕ) → k < 64 → test_bit v k ≡ b (j * 64 + k)
+
+abbrev pub words : List ℕ → Board → ℕ → Type 0
+words dst b n = (j : ℕ) → j < n → word-ok (get_or dst j 0) b (logical j)
+
+abbrev pub stored : List ℕ → Board → Type 0
+stored dst b = (length dst ≡ 16384) × (pv dst ≡ b)
+
+pub nobody : (xs : List ℕ) (b : Board) → words xs b 0
+nobody xs b j lt = absurd omega
+
+pub write-word : (xs : List ℕ) (b : Board) (i value : ℕ) →
+    i < length xs → words xs b i → word-ok value b (logical i) → words (set xs i value) b (i + 1)
+write-word xs b i value bound old hit j lt =
+    let split : (i ≡ j) ⊎ (j < i) = omega only lt in
+    elim split [
+      inl same ↦ rw (← same, get_or-set_same xs i value 0 bound) hit
+    | inr small ↦ rw (get_or-set-ne xs i j value 0 (λ bad. absurd omega)) (old j small)
+    ]
+
+abbrev pub closed : Board → Type 0
+closed b = (i : ℕ) → 1048576 ≤ i → b i ≡ false
+
+pub byte-closed : (xs : List ℕ) → length xs ≡ 1048576 → closed (view xs)
+byte-closed xs len i past =
+    ap (λ n. eqb n 1) (get_or-eq_default xs 0 {n = i} (omega only (len, past)))
+
+pub word-closed : (xs : List ℕ) → length xs ≡ 16384 → closed (pv xs)
+word-closed xs len i past = rw (get_or-eq_default xs 0 {n = phys (i / 64)} (omega only (len, past))) (zero-test_bit _)
+
+pub into-words : (xs : List ℕ) (b : Board) → closed b → length xs ≡ 16384 → words xs b 16384 → stored xs b
+into-words xs b ends len done =
+    (len, fun_ext (λ i.
+      let split : (i < 1048576) ⊎ (1048576 ≤ i) = omega in
+      elim split [
+        inl inside ↦
+          let lt : i / 64 < 16384 = omega only inside in
+          let h = done (phys (i / 64)) (inside-word _ lt) (i % 64) omega in
+          h ∙ ap b (rw (invert _ lt) (omega only))
+      | inr past ↦ word-closed xs len i past ∙ sym (ends i past)
+      ]))
+
+pub from-words : (xs dst : List ℕ) → length xs ≡ 16384 → length dst ≡ 1048576 →
+    prefix dst (pv xs) 1048576 → complete dst (pv xs)
+from-words xs dst len size done =
+    (size, fun_ext (λ i.
+      let range : (i < 1048576) ⊎ (1048576 ≤ i) = omega in
+      elim range [
+        inl inside ↦ ap (λ n. eqb n 1) (done i inside) ∙ as-bit (pv xs i)
+      | inr past ↦ byte-closed dst size i past ∙ sym (word-closed xs len i past)
+      ]), done)
+
+-- Insert one byte, preserving the written prefix and zeros above it.
+abbrev pub filling : ℕ → Board → ℕ → ℕ → Type 0
+filling v b j k = (s : ℕ) → s < 64 → test_bit v s ≡ (ltb s k && b (j * 64 + s))
+
+pub fresh : (b : Board) (j : ℕ) → filling 0 b j 0
+fresh b j s range = zero-test_bit s ∙ grind_qf
+
+single : (b : Bool) (k s : ℕ) → s < 64 →
+    test_bit (cell b * 2 ^ k % 2 ^ 64) s ≡ (eqb k s && b)
+single false k s range = rw (test_bit-mod-two-pow 64 (cell false * 2 ^ k) s,
+    test_bit-mul-two-pow k (cell false) s, zero-test_bit (s - k)) (grind_qf only range)
+single true k s range = rw (test_bit-mod-two-pow 64 (cell true * 2 ^ k) s,
+    test_bit-mul-two-pow k (cell true) s, one-test_bit (s - k)) (grind_qf only range)
+
+pub add-bit : (v : ℕ) (b : Board) (j k : ℕ) (c : Bool) → c ≡ b (j * 64 + k) → filling v b j k →
+    filling (bit_or v (cell c * 2 ^ k % 2 ^ 64)) b j (k + 1)
+add-bit v b j k c hit old s range =
+    rw (test_bit-bit_or, old s range, single c k s range) (grind_qf only hit)
+
+pub filled : (v : ℕ) (b : Board) (j : ℕ) → filling v b j 64 → word-ok v b j
+filled v b j h s small = h s small ∙ grind_qf only small
+
+pub bit-read : (v k : ℕ) → bit_and (v / 2 ^ k) 1 ≡ cell (test_bit v k)
+bit-read v k = bit_and-one (v / 2 ^ k) ∙ ap cell (test_bit-div-two-pow k v 0 ∙ ap (test_bit v) (omega only))
+
+abbrev pub Trio : Type 0
+Trio = ℕ × ℕ × ℕ
+
+abbrev pub three : List ℕ → ℕ → ℕ → Trio
+three xs y x = (get_or xs (phys (y * 16 + (x + 15) % 16)) 0, get_or xs (phys (y * 16 + x)) 0,
+                get_or xs (phys (y * 16 + (x + 1) % 16)) 0)
+
+abbrev pub row-ok : List ℕ → ℕ → ℕ → Trio → Type 0
+row-ok xs y x r = (r ≡ three xs y x) × (r.0 < 2 ^ 64) × (r.1 < 2 ^ 64)
+
+-- Neither the top row nor a horizontal word seam is a special cell.
+mid-at : (xs : List ℕ) (y x k : ℕ) → k < 64 →
+    test_bit (three xs y x).1 k ≡ pv xs (y * 1024 + (x * 64 + k))
+mid-at xs y x k small =
+    let i = y * 1024 + (x * 64 + k) in
+    let w : i / 64 ≡ y * 16 + x = omega only small in
+    let j : i % 64 ≡ k = omega only small in
+    rw (w, j) refl
+
+left-at : (xs : List ℕ) (y x k : ℕ) → x < 16 → k < 64 →
+    west (three xs y x).0 (three xs y x).1 k ≡ pv xs (y * 1024 + before (x * 64 + k))
+left-at xs y x k bound small =
+    let i = y * 1024 + before (x * 64 + k) in
+    let cases : (k ≡ 0) ⊎ (0 < k) = omega in
+    elim cases [
+      inl edge ↦
+        let w : i / 64 ≡ y * 16 + (x + 15) % 16 = omega only (bound, edge) in
+        let j : i % 64 ≡ 63 = omega only (bound, edge) in
+        rw (w, j, edge) refl
+    | inr ordinary ↦
+        let w : i / 64 ≡ y * 16 + x = omega only (bound, small, ordinary) in
+        let j : i % 64 ≡ k - 1 = omega only (bound, small, ordinary) in
+        let positive : eqb k 0 ≡ false = grind_qf only ordinary in
+        rw (w, j, positive) refl
+    ]
+
+right-at : (xs : List ℕ) (y x k : ℕ) → x < 16 → k < 64 →
+    east (three xs y x).1 (three xs y x).2 k ≡ pv xs (y * 1024 + after (x * 64 + k))
+right-at xs y x k bound small =
+    let i = y * 1024 + after (x * 64 + k) in
+    let cases : (k ≡ 63) ⊎ (k < 63) = omega only small in
+    elim cases [
+      inl edge ↦
+        let w : i / 64 ≡ y * 16 + (x + 1) % 16 = omega only (bound, edge) in
+        let j : i % 64 ≡ 0 = omega only (bound, edge) in
+        rw (w, j, edge) refl
+    | inr ordinary ↦
+        let w : i / 64 ≡ y * 16 + x = omega only (bound, ordinary) in
+        let j : i % 64 ≡ k + 1 = omega only (bound, ordinary) in
+        let normal : eqb k 63 ≡ false = grind_qf only ordinary in
+        rw (w, j, normal) refl
+    ]
+
+abbrev pub eval : Trio → Trio → Trio → ℕ → Bool
+eval u v w k =
+    rule (west u.0 u.1 k) (test_bit u.1 k) (east u.1 u.2 k)
+         (west v.0 v.1 k) (test_bit v.1 k) (east v.1 v.2 k)
+         (west w.0 w.1 k) (test_bit w.1 k) (east w.1 w.2 k)
+
+pub stencil : (xs : List ℕ) (y x k : ℕ) → x < 16 → k < 64 →
+    eval (three xs (before y) x) (three xs y x) (three xs (after y) x) k
+      ≡ neighbourhood (pv xs) y (x * 64 + k)
+stencil xs y x k col bit = λ t.
+    let a = before y in
+    let z = after y in
+    rule (left-at xs a x k col bit t) (mid-at xs a x k bit t) (right-at xs a x k col bit t)
+         (left-at xs y x k col bit t) (mid-at xs y x k bit t) (right-at xs y x k col bit t)
+         (left-at xs z x k col bit t) (mid-at xs z x k bit t) (right-at xs z x k col bit t)
+
+abbrev pub output : Trio → Trio → Trio → ℕ
+output a b c = block a.0 a.1 a.2 b.0 b.1 b.2 c.0 c.1 c.2
+
+pub all-bits : (xs : List ℕ) (i : ℕ) (a b c : Trio) → i < 16384 →
+    row-ok xs (before (i / 16)) (i % 16) a → row-ok xs (i / 16) (i % 16) b →
+    row-ok xs (after (i / 16)) (i % 16) c →
+    word-ok (output a b c) (tick (pv xs)) i
+all-bits xs i a b c bound aa bb cc k small =
+    let address = i * 64 + k in
+    let y = i / 16 in
+    let x = i % 16 in
+    let row : address / 1024 ≡ y = omega only small in
+    let col : address % 1024 ≡ x * 64 + k = omega only small in
+    let step : tick (pv xs) address ≡ neighbourhood (pv xs) y (x * 64 + k) =
+        tick-at (pv xs) address (omega only (small, bound)) ∙ λ t. neighbourhood (pv xs) (row t) (col t) in
+    let words-match : eval a b c k ≡ neighbourhood (pv xs) y (x * 64 + k) =
+        rw (aa.0, bb.0, cc.0) (stencil xs y x k omega small) in
+    block-correct a.0 a.1 a.2 b.0 b.1 b.2 c.0 c.1 c.2 k aa.1 aa.2 bb.1 bb.2 cc.1 cc.2 small
+      ∙ words-match ∙ sym step
+
+pub p-start : (src xs : List ℕ) → stored xs (view src) → stored xs (run 0 (view src))
+p-start src xs h = rw (start (view src)) h
+
+pub p-more : (src x y : List ℕ) (t : ℕ) → stored x (run t (view src)) →
+    stored y (tick (pv x)) → stored y (run (t + 1) (view src))
+p-more src x y t at-x moved = (moved.0, moved.1 ∙ ap tick at-x.1 ∙ sym (next (view src) t))
+
+pub p-two : (src x y z : List ℕ) (t : ℕ) → stored x (run t (view src)) →
+    stored y (tick (pv x)) → stored z (tick (pv y)) → stored z (run (t + 2) (view src))
+p-two src x y z t at-x moved again =
+    let inc : t + 2 ≡ t + 1 + 1 = omega in
+    rw inc (p-more src y z (t + 1) (p-more src x y t at-x moved) again)
+
+pub p-end : (src xs dst : List ℕ) (t : ℕ) → 0 < t →
+    stored xs (run t (view src)) → complete dst (pv xs) → evolved src dst t
+p-end src xs dst t gt at-x decoded =
+    (decoded.0, decoded.1 ∙ at-x.1, λ bad. absurd omega, λ _. rw (← at-x.1) decoded.2)
+
+abbrev pub lane : List ℕ → ℕ → ℕ
+lane xs i = get_or xs i 0
+
+abbrev pub Neighbours : Type 0
+Neighbours = List ℕ × List ℕ × List ℕ
+
+abbrev pub around : Neighbours → ℕ → Trio
+around vs k = (lane vs.0 k, lane vs.1 k, lane vs.2 k)
+
+abbrev pub placed : List ℕ → ℕ → ℕ → Neighbours → Type 0
+placed xs y s v = (k : ℕ) → k < 4 → row-ok xs y (4 * k + s) (around v k)
+
+abbrev pub quad : List ℕ → Board → ℕ → Type 0
+quad v b j = (k : ℕ) → k < 4 → word-ok (lane v k) b (logical (j + k))
+
+abbrev pub four : Neighbours → Neighbours → Neighbours → List ℕ → Type 0
+four a b c out = (k : ℕ) → k < 4 →
+    lane out k ≡ output (around a k) (around b k) (around c k)
+
+pub vector-step : (xs : List ℕ) (j : ℕ) (a b c : Neighbours) (out : List ℕ) → j < 4096 →
+    placed xs (before (j % 1024)) (j / 1024) a → placed xs (j % 1024) (j / 1024) b →
+    placed xs (after (j % 1024)) (j / 1024) c → four a b c out → quad out (tick (pv xs)) (j * 4)
+vector-step xs j a b c out valid t m bot eq k small =
+    let i = logical (j * 4 + k) in
+    let y : i / 16 ≡ j % 1024 = omega only (small, valid) in
+    let x : i % 16 ≡ 4 * k + j / 1024 = omega only (small, valid) in
+    rw (eq k small) (all-bits xs i (around a k) (around b k) (around c k)
+      (omega only (valid, small)) (rw (y, x) (t k small))
+      (rw (y, x) (m k small)) (rw (y, x) (bot k small)))

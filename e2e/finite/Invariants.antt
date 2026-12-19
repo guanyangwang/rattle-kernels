@@ -1,0 +1,25 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.rsqrt_core.crate.given use bisect-given, rsqrt_batch-given, normalize-given
+from Rattle.rsqrt_core.specs use interval, correct, shifting
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from native.List use length
+from std.Path use ◌≡◌
+abbrev pub bisect {𝓁} : bisect-given {𝓁, _}
+bisect = record {
+    loop-lo = λ now. interval now.m now.lo now.hi;
+    loop-lo-measure = λ now. now.hi - now.lo;
+}
+
+abbrev pub rsqrt_batch {𝓁} : rsqrt_batch-given {𝓁, _}
+rsqrt_batch = record {
+    loop-i = λ now. (now.i ≤ length now.src.now) × (length now.dst.old ≡ length now.src.now) ×
+        correct now.src.now now.dst.old now.i;
+    loop-i-measure = λ now. length now.src - now.i;
+}
+
+abbrev pub normalize {𝓁} : normalize-given {𝓁, _}
+normalize = record {
+    loop-m = λ now. shifting now.raw now.m now.q;
+    loop-m-measure = λ now. 201 - now.q;
+}

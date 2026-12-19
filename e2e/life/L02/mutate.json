@@ -1,0 +1,1 @@
+{"wrong":[["(x+3)%4","(x+2)%4"]],"output":[["unpack(b, dst);","unpack(a, dst);"]],"pack":[["src[j*64+k] == 1","src[j*64+k] == 0"]]}

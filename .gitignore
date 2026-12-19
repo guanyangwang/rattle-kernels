@@ -1,0 +1,16 @@
+/build/
+/e2e/life/C??/
+!/e2e/life/C05/
+/bazel-*
+/upstream-rattle
+/e2e/gen/
+__pycache__/
+*.pyc
+/results/*
+!/results/upstream.rev
+!/results/compiler.sha256
+!/results/experiment.csv
+!/results/proofs.csv
+!/results/universe.csv
+!/results/trajectory.csv
+.DS_Store

@@ -1,0 +1,4 @@
+    let d = estimate(raw);
+    let y = ((d + 268435455) >> 29) as u32;
+    y + 0x3e800000
+}

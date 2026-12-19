@@ -1,0 +1,7 @@
+-- Reuse a single lower midpoint square to recover the upper comparison.
+pub gap : (m y : ℕ) → 8388608 ≤ y →
+    m * (2 * y - 1) * (2 * y - 1) + 8 * m * y ≡ m * (2 * (y + 1) - 1) * (2 * (y + 1) - 1)
+gap m y lo =
+    let step : (2 * (y + 1) - 1) ≡ (2 * y - 1) + 2 = omega in
+    let times : (2 * y - 1) + 1 ≡ 2 * y = omega in
+    rw step (omega (ap (λ k. 4 * m * k) times))

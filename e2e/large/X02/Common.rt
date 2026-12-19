@@ -1,0 +1,97 @@
+#![targets("x86_64-linux")]
+
+#[total]
+#[inline(always)]
+pub fn step(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, i: u64) -> u64
+    ensures { result ≡ specs.word a b c d e f g h i }
+{
+    let ab = a ^ b;
+    let gh = g ^ h;
+    let hi1 = (a & b) | (ab & c);
+    let hi2 = (g & h) | (gh & i);
+    let lo1 = ab ^ c;
+    let lo2 = gh ^ i;
+    let sides = d ^ f;
+    let hi3 = d & f;
+    let mix = lo1 ^ lo2;
+    let hi4 = (lo1 & lo2) | (mix & sides);
+    let odd = mix ^ sides;
+    let pass = ((hi1 ^ hi2) ^ (hi3 ^ hi4)) & (odd | e);
+    let over = (hi1 & hi2) | (hi3 & hi4);
+    pass ^ (pass & over)
+}
+
+
+#[total]
+#[inline(always)]
+pub fn left(prev: u64, cur: u64) -> u64
+    ensures { result ≡ specs.left64 prev cur }
+{
+    (cur << 1) | (prev >> 63)
+}
+
+#[total]
+#[inline(always)]
+pub fn right(cur: u64, next: u64) -> u64
+    ensures { result ≡ specs.right64 cur next }
+{
+    (cur >> 1) | (next << 63)
+}
+
+#[total]
+#[inline(always)]
+pub fn block(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, i: u64) -> u64
+    ensures { result ≡ specs.block a b c d e f g h i }
+{
+    step(left(a,b), b, right(b,c), left(d,e), e, right(e,f), left(g,h), h, right(h,i))
+}
+
+#[total]
+#[inline(always)]
+fn make_word(src: &[u8], j: usize) -> u64
+    requires { (length src.now ≡ 1048576) × (j < 16384) }
+    ensures { specs.word-ok result (specs.view src.now) j }
+{
+    let mut v = 0u64;
+    let mut k = 0usize;
+    while k < 64 {
+        let alive = src[j*64+k] == 1;
+        v |= (alive as u64) << k;
+        k += 1;
+    }
+    v
+}
+
+#[total]
+fn pack(src: &[u8], dst: &mut [u64])
+    requires { (length src.now ≡ 1048576) × (length dst.old ≡ 16384) }
+    ensures { specs.stored dst.new (specs.view src.now) }
+{
+    let mut j = 0usize;
+    while j < 16384 {
+        dst[j] = make_word(src, j);
+        j += 1;
+    }
+}
+
+#[total]
+#[inline(always)]
+fn take_bit(src: &[u64], i: usize) -> u8
+    requires { (length src.now ≡ 16384) × (i < 1048576) }
+    ensures { result ≡ specs.cell (specs.pv src.now i) }
+{
+    ((src[i/64] >> (i%64)) & 1) as u8
+}
+
+#[total]
+fn unpack(src: &[u64], dst: &mut [u8])
+    requires { (length src.now ≡ 16384) × (length dst.old ≡ 1048576) }
+    ensures { specs.complete dst.new (specs.pv src.now) }
+{
+    let mut i = 0usize;
+    while i < 1048576 {
+        dst[i] = take_bit(src,i);
+        i += 1;
+    }
+}
+

@@ -1,0 +1,26 @@
+{
+  "wrong": [
+    [
+      "vector(xs,guesses(xs))",
+      "vector(xs,guesses(xs)).rotate_elements_left::<1>()"
+    ]
+  ],
+  "bit": [
+    [
+      "(q >> W::splat(63))",
+      "(q >> W::splat(62))"
+    ]
+  ],
+  "outside": [
+    [
+      "valid.select(y,U::splat(0))",
+      "valid.select(y,U::splat(1))"
+    ]
+  ],
+  "earlier": [
+    [
+      "finish(a[6],r[6])",
+      "finish(a[5],r[5])"
+    ]
+  ]
+}

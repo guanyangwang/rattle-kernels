@@ -1,0 +1,1 @@
+{"name": "Rsqrt", "mounts": {"std": "../../upstream-rattle/antt/lib", "native": "../../upstream-rattle/antt/lib/native"}, "native-extensions": ["nat"]}

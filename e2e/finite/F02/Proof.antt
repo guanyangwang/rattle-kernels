@@ -1,0 +1,59 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.rsqrt_core.specs use initial, bounded, decode-valid, encoded
+from Rattle.rsqrt_core.specs use empty, extend, degree, displaced, sub-reduce, normal-reduce, finish-full
+from Rattle.rsqrt_core.crate.needs use rsqrt_bits-returns-goal, rsqrt_batch-loop-i-preserved-goal
+from native.List use length-set, get_elem?-eq-get_or
+from std.Path use sym
+from std.Path use ◌∙◌
+from Rattle.rsqrt_core.crate.needs use small-returns-goal
+from Rattle.rsqrt_core.specs use direct-result, Direct
+from RattleIeee.Float use binary32, canonicalize
+from RattleIeee.Bits use of_bits
+from std.Path use ◌≡◌, refl
+from Rattle.rsqrt_core.crate.needs use normalize-overflow_sub-d-goal, normalize-overflow_mul-m-2-goal, normalize-returns-goal
+from Rattle.rsqrt_core.specs use narrow
+pub ruleset default_tactic = (auto, empty, extend, degree, displaced, sub-reduce, normal-reduce, finish-full, initial, bounded, decode-valid, encoded)
+
+pub rsqrt_batch-loop-i-preserved {𝓁} : rsqrt_batch-loop-i-preserved-goal {𝓁}
+rsqrt_batch-loop-i-preserved known =
+    let old = known.loop-i in
+    let inv = old.invariant in
+    let lt = rw known.len-3.ensures.value at known.loop-i-test.is in
+    let src = known.args.src.now in
+    (omega only (known.i.is, lt), length-set _ _ _ ∙ inv.1,
+     rw known.i.is (extend src old.dst old.i known.element-src.value known.rsqrt_bits-dst.result
+        (omega only (inv.1, lt)) inv.2 (grind_qf only (known.element-src.is, get_elem?-eq-get_or src 0 lt))
+        known.rsqrt_bits-dst.ensures.value))
+
+pub rsqrt_bits-returns {𝓁} : rsqrt_bits-returns-goal {𝓁}
+rsqrt_bits-returns known =
+    finish-full known.args.raw known.normalize-z.result.0 known.normalize-z.result.1 known.small-v.result
+        (grind_qf only known.if-raw-eq0.is) known.if-raw-ge2139095040.is
+        known.normalize-z.ensures.value known.small-v.ensures.value
+
+pub small-returns {𝓁} : small-returns-goal {𝓁}
+small-returns known =
+    let eq : canonicalize (of_bits binary32 known.to_bits.result) ≡ Direct known.args.raw =
+        known.to_bits.ensures.value ∙ known.cast-y.ensures.value ∙
+        rw (known.quotient.is, known.new-2.ensures.value, known.sqrt-r.ensures.value, known.cast-x.ensures.value,
+            known.new.ensures.value, known.from_bits.ensures.value) refl in
+    direct-result known.args.raw known.to_bits.result known.requires.0 known.requires.1 known.to_bits.range eq
+
+pub normalize-overflow_sub-d {𝓁} : normalize-overflow_sub-d-goal {𝓁}
+normalize-overflow_sub-d known =
+    omega only (degree _ _ known.ilog2-p.ensures.value.1 known.if-raw-ge8388608.is)
+
+pub normalize-overflow_mul-m-2 {𝓁} : normalize-overflow_mul-m-2-goal {𝓁}
+normalize-overflow_mul-m-2 known =
+    let h = known.ilog2-p.ensures.value in
+    let r = narrow _ _ _ h.0 known.if-raw-ge8388608.is h.1 h.2 known.d.is in
+    omega only r.0.3
+
+pub normalize-returns {𝓁} : normalize-returns-goal {𝓁}
+normalize-returns known =
+    let h = known.ilog2-p.ensures.value in
+    let r = narrow _ _ _ h.0 known.if-raw-ge8388608.is h.1 h.2 known.d.is in
+    let red = sub-reduce _ _ _ r.0 r.1 in
+    grind_qf red

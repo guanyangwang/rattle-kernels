@@ -1,0 +1,20 @@
+{
+  "wrong": [
+    [
+      "    ])\n}",
+      "    ]).rotate_elements_left::<1>()\n}"
+    ]
+  ],
+  "guess": [
+    [
+      "F::splat(1.0f32)",
+      "F::splat(2.0f32)"
+    ]
+  ],
+  "earlier": [
+    [
+      "finish(a[6],r[6])",
+      "finish(a[5],r[5])"
+    ]
+  ]
+}

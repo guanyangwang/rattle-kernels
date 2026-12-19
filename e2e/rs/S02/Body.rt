@@ -1,0 +1,4 @@
+    let guess = estimate(raw);
+    let y = repair(m, guess);
+    y + 0x3e800000
+}

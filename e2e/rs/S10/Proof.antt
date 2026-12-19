@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.rsqrt_core.specs use initial, bounded, decode-valid, encoded, gap, estimate-bound, Seed, wrap-pair
+from std.Path use refl, ◌≡◌, ◌∙◌
+from RattleIeee.Float use binary32, canonicalize
+from RattleIeee.Bits use of_bits
+from Rattle.rsqrt_core.crate.needs use estimate-overflow_sub-result-goal, estimate-returns-goal
+from Rattle.rsqrt_core.specs use plain-seed, GoodSeed
+pub ruleset default_tactic = (auto, initial, bounded, decode-valid, encoded, gap, wrap-pair)
+
+pub estimate-overflow_sub-result {𝓁} : estimate-overflow_sub-result-goal {𝓁}
+estimate-overflow_sub-result known =
+    let ok : GoodSeed known.args.raw known.to_bits-bits.result =
+        rw (known.to_bits-bits.ensures.value, known.reciprocal.is)
+           (plain-seed known.args.raw known.sqrt.result known.requires.0 known.requires.1
+              (rw known.from_bits-x.ensures.value at known.sqrt.ensures.value)) in
+    omega only ok.0
+
+pub estimate-returns {𝓁} : estimate-returns-goal {𝓁}
+estimate-returns known =
+    let ok : GoodSeed known.args.raw known.to_bits-bits.result =
+        rw (known.to_bits-bits.ensures.value, known.reciprocal.is)
+           (plain-seed known.args.raw known.sqrt.result known.requires.0 known.requires.1
+              (rw known.from_bits-x.ensures.value at known.sqrt.ensures.value)) in
+    ok.2

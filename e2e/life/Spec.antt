@@ -1,0 +1,130 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, ltb
+from native.List use length, get_or, get_or-eq_default, get_or-set_same, get_or-set-ne, set
+from std.List use List
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, fun_ext, refl, ◌≡◌, ◌∙◌
+
+-- An independent byte-level specification. Out-of-board indices are false.
+abbrev pub Board : Type 0
+Board = ℕ → Bool
+
+abbrev pub cell : Bool → ℕ
+cell b = cond b 1 0
+
+abbrev pub rule : (a b c d e f g h i : Bool) → Bool
+rule a b c d e f g h i =
+    let n = cell a + cell b + cell c + cell d + cell f + cell g + cell h + cell i in
+    eqb n 3 || (e && eqb n 2)
+
+abbrev pub view : List ℕ → Board
+view xs i = eqb (get_or xs i 0) 1
+
+abbrev pub before : ℕ → ℕ
+before x = (x + 255) % 256
+
+abbrev pub after : ℕ → ℕ
+after x = (x + 1) % 256
+
+abbrev pub neighbourhood : Board → ℕ → ℕ → Bool
+neighbourhood b y x =
+    let u = before y * 256 in
+    let v = y * 256 in
+    let w = after y * 256 in
+    let l = before x in
+    let r = after x in
+    rule (b (u + l)) (b (u + x)) (b (u + r))
+         (b (v + l)) (b (v + x)) (b (v + r))
+         (b (w + l)) (b (w + x)) (b (w + r))
+
+-- Hide the stencil from arithmetic tactics in the traversal proofs.
+pub tick : Board → Board
+tick b i = cond (ltb i 65536) (neighbourhood b (i / 256) (i % 256)) false
+
+pub tick-at : (b : Board) (i : ℕ) → i < 65536 → tick b i ≡ neighbourhood b (i / 256) (i % 256)
+unfolding tick
+tick-at b i ok = rw (small i ok) refl
+  where
+    small : (n : ℕ) → n < 65536 → ltb n 65536 ≡ true
+    small _ h = grind_qf
+
+pub outside : (b : Board) (i : ℕ) → 65536 ≤ i → tick b i ≡ false
+unfolding tick
+outside b i h =
+    let large : ltb i 65536 ≡ false = grind_qf in
+    rw large refl
+
+pub run : ℕ → Board → Board
+run zero b = b
+run (suc t) b = tick (run t b)
+
+pub start : (b : Board) → run 0 b ≡ b
+unfolding run
+start b = refl
+
+pub next : (b : Board) (t : ℕ) → run (t + 1) b ≡ tick (run t b)
+unfolding run
+next b t =
+    let n : t + 1 ≡ suc t = omega in
+    rw n refl
+
+-- All bytes, including zeros, must be written to their unique 0/1 encodings.
+abbrev pub prefix : List ℕ → Board → ℕ → Type 0
+prefix dst b n = (j : ℕ) → j < n → get_or dst j 0 ≡ cell (b j)
+
+abbrev pub complete : List ℕ → Board → Type 0
+complete dst b = (length dst ≡ 65536) × (view dst ≡ b) × prefix dst b 65536
+
+abbrev pub evolved : List ℕ → List ℕ → ℕ → Type 0
+evolved src dst t =
+    (length dst ≡ 65536) × (view dst ≡ run t (view src)) ×
+    (t ≡ 0 → dst ≡ src) × (0 < t → prefix dst (run t (view src)) 65536)
+
+abbrev pub legal : List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → ℕ → Type 0
+legal src dst tmp a b t =
+    (length src ≡ 65536) × (length dst ≡ 65536) × (length tmp ≡ 65536) ×
+    (length a ≡ 1024) × (length b ≡ 1024) × (t ≤ 96)
+
+pub empty : (xs : List ℕ) (b : Board) → prefix xs b 0
+empty xs b j lt = absurd omega
+
+pub put : (xs : List ℕ) (b : Board) (i value : ℕ) →
+    i < length xs → prefix xs b i → value ≡ cell (b i) → prefix (set xs i value) b (i + 1)
+put xs b i value bound old hit j lt =
+    let split : (i ≡ j) ⊎ (j < i) = omega only lt in
+    elim split [
+      inl same ↦ rw (← same) (get_or-set_same xs i value 0 bound ∙ hit)
+    | inr small ↦ get_or-set-ne xs i j value 0 (λ bad. absurd omega) ∙ old j small
+    ]
+
+pub as-bit : (b : Bool) → eqb (cell b) 1 ≡ b
+as-bit true = refl
+as-bit false = refl
+
+pub finish : (xs : List ℕ) (b : Board) → length xs ≡ 65536 → prefix xs (tick b) 65536 →
+    complete xs (tick b)
+finish xs b len done =
+    (len, fun_ext (λ i.
+        let range : (i < 65536) ⊎ (65536 ≤ i) = omega in
+        elim range [
+          inl inside ↦ ap (λ n. eqb n 1) (done i inside) ∙ as-bit (tick b i)
+        | inr past ↦ ap (λ n. eqb n 1) (get_or-eq_default xs 0 {n = i} (omega only (len, past)))
+              ∙ sym (outside b i past)
+        ]), done)
+
+pub self : (src : List ℕ) → length src ≡ 65536 → evolved src src 0
+self src ok = (ok, sym (start (view src)), λ _. refl, λ no-step. absurd omega)
+
+pub advance : (src dst after-step : List ℕ) (t : ℕ) → evolved src dst t →
+    complete after-step (tick (view dst)) → evolved src after-step (t + 1)
+advance src dst after-step t prev done =
+    let eq : run (t + 1) (view src) ≡ tick (view dst) =
+        next (view src) t ∙ ap tick (sym prev.1) in
+    (done.0, done.1 ∙ sym eq, λ bad. absurd omega, λ _. rw eq done.2)
+
+pub two : (src x y z : List ℕ) (t : ℕ) → evolved src x t → complete y (tick (view x)) →
+    complete z (tick (view y)) → evolved src z (t + 2)
+two src x y z t before-step one-step both =
+    let n : t + 2 ≡ t + 1 + 1 = omega in
+    rw n (advance src y z (t + 1) (advance src x y t before-step one-step) both)

@@ -1,0 +1,115 @@
+#![targets("x86_64-linux")]
+
+#[total]
+#[inline(always)]
+pub fn scaled(raw: u32) -> u32
+    requires { (1065353216 ≤ raw) × (raw < 1082130432) }
+    ensures { result ≡ specs.decode raw × specs.valid result }
+{
+    if raw < 0x40000000 { raw - 0x3f000000 } else { (raw - 0x3f800000) * 2 }
+}
+
+#[total]
+#[inline(always)]
+fn cut(m: u32, y: u32) -> bool
+    requires { specs.valid m × (8388608 ≤ y) × (y ≤ 16777217) }
+    ensures { result ≡ specs.cut m y }
+{
+    let z = (2 * y - 1) as u128;
+    let mz = (m as u128) * z;
+    mz * z <= (1u128 << 73)
+}
+
+#[total]
+pub fn bisect(m: u32) -> u32
+    requires { specs.valid m }
+    ensures { specs.bracket m result }
+{
+    let mut lo = 8388608u32;
+    let mut hi = 16777217u32;
+    while lo + 1 < hi {
+        let mid = (lo + hi) >> 1;
+        if cut(m, mid) { lo = mid; } else { hi = mid; }
+    }
+    lo
+}
+
+// A fast approximation supplies a guess in the same fixed-point encoding.
+// Even a hostile guess must either bracket the root or trigger exact search.
+#[total]
+#[inline(always)]
+pub fn certified(m: u32, guess: u32) -> u32
+    requires { specs.valid m }
+    ensures { specs.bracket m result }
+{
+    if guess >= 8388608 && guess <= 16777216 {
+        if cut(m, guess) && !cut(m, guess + 1) { return guess; }
+    }
+    bisect(m)
+}
+
+// The domain check keeps this function total even when called by a driver
+// without preconditions. Zero is a sentinel outside the promised interval.
+#[total]
+#[inline(always)]
+pub fn result_bits(raw: u32, guess: u32) -> u32
+    ensures { 1065353216 ≤ raw → raw < 1082130432 → specs.bracket (specs.decode raw) (result - 1048576000) }
+{
+    if raw < 0x3f800000 || raw >= 0x40800000 { return 0; }
+    let y = certified(scaled(raw), guess);
+    y + 0x3e800000
+}
+
+// Most errors of a near-full-precision estimate are one ULP. Check that
+// neighbour with a third midpoint comparison before resorting to bisection.
+#[total]
+#[inline(always)]
+pub fn repair(m: u32, guess: u32) -> u32
+    requires { specs.valid m }
+    ensures { specs.bracket m result }
+{
+    if guess >= 8388608 && guess <= 16777216 {
+        if cut(m,guess) {
+            if !cut(m,guess+1) { return guess; }
+            if guess < 16777216 && !cut(m,guess+2) { return guess+1; }
+        } else if guess > 8388608 && cut(m,guess-1) { return guess-1; }
+    }
+    bisect(m)
+}
+
+#[total]
+#[inline(always)]
+pub fn repaired_bits(raw: u32, guess: u32) -> u32
+    ensures { 1065353216 ≤ raw → raw < 1082130432 → specs.bracket (specs.decode raw) (result - 1048576000) }
+{
+    if raw < 0x3f800000 || raw >= 0x40800000 { return 0; }
+    let y = repair(scaled(raw), guess);
+    y + 0x3e800000
+}
+
+// P(y+1) - P(y) = 8*m*y. Both inequalities share one long product.
+// Computing both before branching removes one common data dependency.
+#[total]
+#[inline(always)]
+pub fn shared(m: u32, guess: u32) -> u32
+    requires { specs.valid m }
+    ensures { specs.bracket m result }
+{
+    if guess >= 8388608 && guess <= 16777216 {
+        let z = (2 * guess - 1) as u128;
+        let low = (m as u128) * z * z;
+        let high = low + 8 * (m as u128) * (guess as u128);
+        if low <= (1u128 << 73) && high > (1u128 << 73) { return guess; }
+    }
+    bisect(m)
+}
+
+#[total]
+#[inline(always)]
+pub fn shared_bits(raw: u32, guess: u32) -> u32
+    ensures { 1065353216 ≤ raw → raw < 1082130432 → specs.bracket (specs.decode raw) (result - 1048576000) }
+{
+    if raw < 0x3f800000 || raw >= 0x40800000 { return 0; }
+    let y = shared(scaled(raw), guess);
+    y + 0x3e800000
+}

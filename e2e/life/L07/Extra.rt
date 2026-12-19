@@ -1,0 +1,99 @@
+use core::simd::u64x4 as V;
+
+#[total]
+#[inline(always)]
+fn load(src: &[u64], y: usize) -> V
+    requires { (length src.now ≡ 1024) × (y < 256) }
+    ensures { specs.placed src.now y result }
+{
+    let i = 4*y;
+    V::from_array([src[i],src[i+1],src[i+2],src[i+3]])
+}
+
+#[total]
+#[inline(always)]
+fn west(v: V) -> V
+    ensures { (k : ℕ) → k < 4 → specs.lane result k ≡ specs.left64 (specs.lane v ((k + 3) % 4)) (specs.lane v k) }
+{
+    let prev = v.rotate_elements_right::<1>();
+    (v << V::splat(1)) | (prev >> V::splat(63))
+}
+
+#[total]
+#[inline(always)]
+fn east(v: V) -> V
+    ensures { (k : ℕ) → k < 4 → specs.lane result k ≡ specs.right64 (specs.lane v k) (specs.lane v ((k + 1) % 4)) }
+{
+    let next = v.rotate_elements_left::<1>();
+    (v >> V::splat(1)) | (next << V::splat(63))
+}
+
+#[total]
+#[inline(always)]
+fn network(a: V, b: V, c: V, d: V, e: V, f: V, g: V, h: V, i: V) -> V
+    ensures { (k : ℕ) → k < 4 → specs.lane result k ≡ specs.word (specs.lane a k) (specs.lane b k) (specs.lane c k) (specs.lane d k) (specs.lane e k) (specs.lane f k) (specs.lane g k) (specs.lane h k) (specs.lane i k) }
+{
+    let ab = a ^ b;
+    let gh = g ^ h;
+    let hi1 = (a & b) | (ab & c);
+    let hi2 = (g & h) | (gh & i);
+    let lo1 = ab ^ c;
+    let lo2 = gh ^ i;
+    let sides = d ^ f;
+    let hi3 = d & f;
+    let mix = lo1 ^ lo2;
+    let hi4 = (lo1 & lo2) | (mix & sides);
+    let odd = mix ^ sides;
+    let pass = ((hi1 ^ hi2) ^ (hi3 ^ hi4)) & (odd | e);
+    let over = (hi1 & hi2) | (hi3 & hi4);
+    pass ^ (pass & over)
+}
+
+
+#[total]
+#[inline(always)]
+fn fetch(src: &[u64], y: usize) -> (V,V,V)
+    requires { (length src.now ≡ 1024) × (y < 256) }
+    ensures { specs.placed src.now y result.1 × specs.Ready result }
+{
+    let c = load(src, y);
+    (west(c),c,east(c))
+}
+
+#[total]
+#[inline(always)]
+fn combine(a: (V,V,V), b: (V,V,V), c: (V,V,V)) -> V
+    requires { specs.Ready a × specs.Ready b × specs.Ready c }
+    ensures { specs.four a.1 b.1 c.1 result }
+{
+    network(a.0,a.1,a.2,b.0,b.1,b.2,c.0,c.1,c.2)
+}
+
+#[total]
+#[inline(always)]
+fn lower(src: &[u64], first:(V,V,V), j:usize) -> (V,V,V)
+    requires { (length src.now ≡ 1024) × (j < 256) × specs.Ready first }
+    ensures { specs.Ready result × (j + 1 ≡ 256 → result ≡ first) × (j + 1 < 256 → specs.placed src.now (j + 1) result.1) }
+{
+    if j + 1 == 256 { first } else { fetch(src,j+1) }
+}
+
+#[total]
+fn sweep(dst: &mut [u64])
+    requires { length dst.old ≡ 1024 }
+    ensures { specs.stored dst.new (specs.tick (specs.pv dst.old)) }
+{
+    let first = fetch(dst,0);
+    let mut top = fetch(dst,255);
+    let mut mid = first;
+    let mut j = 0usize;
+    while j < 256 {
+        let bot = lower(dst,first,j);
+        let line = combine(top, mid, bot);
+        line.copy_to_slice(&mut dst[j*4..]);
+        top = mid;
+        mid = bot;
+        j += 1;
+    }
+}
+

@@ -1,0 +1,7 @@
+#[total]
+#[inline(always)]
+pub fn rsqrt_bits(raw: u32) -> u32
+    ensures { specs.answer raw result }
+{
+    if raw < 0x3f800000 || raw >= 0x40800000 { return 0; }
+    let m = scaled(raw);

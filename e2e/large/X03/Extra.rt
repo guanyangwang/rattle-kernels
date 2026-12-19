@@ -1,0 +1,36 @@
+#[total]
+#[inline(always)]
+fn line(src: &[u64], y: usize, x: usize) -> (u64,u64,u64)
+    requires { (length src.now ≡ 16384) × (y < 1024) × (x < 16) }
+    ensures { specs.row-ok src.now y x result }
+{
+    let w = y * 16;
+    (src[w+(x+15)%16], src[w+x], src[w+(x+1)%16])
+}
+
+#[total]
+#[inline(always)]
+fn calculate(src: &[u64], i: usize) -> u64
+    requires { (length src.now ≡ 16384) × (i < 16384) }
+    ensures { specs.word-ok result (specs.tick (specs.pv src.now)) i }
+{
+    let y = i / 16;
+    let x = i % 16;
+    let a = line(src,(y+1023)%1024,x);
+    let b = line(src,y,x);
+    let c = line(src,(y+1)%1024,x);
+    block(a.0,a.1,a.2,b.0,b.1,b.2,c.0,c.1,c.2)
+}
+
+#[total]
+fn sweep(src: &[u64], dst: &mut [u64])
+    requires { (length src.now ≡ 16384) × (length dst.old ≡ 16384) }
+    ensures { specs.stored dst.new (specs.tick (specs.pv src.now)) }
+{
+    let mut j = 0usize;
+    while j < 16384 {
+        dst[j] = calculate(src, j);
+        j += 1;
+    }
+}
+

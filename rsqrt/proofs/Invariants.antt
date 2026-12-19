@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.rsqrt_core.crate.given use bisect-given
+from Rattle.rsqrt_core.specs use interval
+from Prim.Native.Nat use ◌-◌
+abbrev pub bisect {𝓁} : bisect-given {𝓁, _}
+bisect = record {
+    loop-lo = λ now. interval now.m now.lo now.hi;
+    loop-lo-measure = λ now. now.hi - now.lo;
+}

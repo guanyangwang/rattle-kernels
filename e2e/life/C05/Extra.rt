@@ -1,0 +1,111 @@
+use core::simd::u64x4 as V;
+
+#[total]
+#[inline(always)]
+fn load(src: &[u64], y: usize) -> V
+    requires { (length src.now ≡ 1024) × (y < 256) }
+    ensures { specs.placed src.now y result }
+{
+    let i = 4*y;
+    V::from_array([src[i],src[i+1],src[i+2],src[i+3]])
+}
+
+#[total]
+#[inline(always)]
+fn turn_prev(v: V) -> V
+    ensures { (k : ℕ) → k < 4 → specs.lane result k ≡ specs.lane v ((k + 3) % 4) }
+{
+    let a = v.to_array();
+    V::from_array([a[3],a[0],a[1],a[2]])
+}
+
+#[total]
+#[inline(always)]
+fn turn_next(v: V) -> V
+    ensures { (k : ℕ) → k < 4 → specs.lane result k ≡ specs.lane v ((k + 1) % 4) }
+{
+    let a = v.to_array();
+    V::from_array([a[1],a[2],a[3],a[0]])
+}
+
+#[total]
+#[inline(always)]
+fn west(v: V) -> V
+    ensures { (k : ℕ) → k < 4 → specs.lane result k ≡ specs.left64 (specs.lane v ((k + 3) % 4)) (specs.lane v k) }
+{
+    let carry = v >> V::splat(63);
+    let prev = turn_prev(carry);
+    (v << V::splat(1)) | prev
+}
+
+#[total]
+#[inline(always)]
+fn east(v: V) -> V
+    ensures { (k : ℕ) → k < 4 → specs.lane result k ≡ specs.right64 (specs.lane v k) (specs.lane v ((k + 1) % 4)) }
+{
+    let carry = v << V::splat(63);
+    let next = turn_next(carry);
+    (v >> V::splat(1)) | next
+}
+
+#[total]
+#[inline(always)]
+fn fetch(src: &[u64], y: usize) -> (V,V,V)
+    requires { (length src.now ≡ 1024) × (y < 256) }
+    ensures { specs.placed src.now y result.1 × specs.Ready result }
+{
+    let c = load(src, y);
+    let l = west(c);
+    let r = east(c);
+    let p = l ^ r;
+    let q = l & r;
+    (p ^ c, c, q | (p & c))
+}
+
+#[total]
+#[inline(always)]
+fn combine(a: (V,V,V), b: (V,V,V), c: (V,V,V)) -> V
+    requires { specs.Ready a × specs.Ready b × specs.Ready c }
+    ensures { specs.four a.1 b.1 c.1 result }
+{
+    let g0 = a.2 & b.2;
+    let g1 = a.2 ^ b.2;
+    let g2 = g1 & c.2;
+    let g3 = g0 | g2;
+    let g4 = g1 ^ c.2;
+    let g5 = a.0 & b.0;
+    let g6 = a.0 ^ b.0;
+    let g7 = g6 & c.0;
+    let g8 = g5 | g7;
+    let g9 = g4 | g8;
+    let g10 = g3 ^ g9;
+    let g11 = g6 ^ c.0;
+    let g12 = b.1 | g11;
+    let g13 = g4 ^ g8;
+    let g14 = g12 & g13;
+    let g15 = g12 ^ g14;
+    let g16 = g11 ^ g15;
+    g10 & g16
+}
+
+#[total]
+fn sweep(dst: &mut [u64])
+    requires { length dst.old ≡ 1024 }
+    ensures { specs.stored dst.new (specs.tick (specs.pv dst.old)) }
+{
+    let first = fetch(dst,0);
+    let mut top = fetch(dst,255);
+    let mut mid = first;
+    let mut j = 0usize;
+    while j < 255 {
+        let bot = fetch(dst,j+1);
+        let line = combine(top, mid, bot);
+        line.copy_to_slice(&mut dst[j*4..]);
+        top = mid;
+        mid = bot;
+        j += 1;
+    }
+    let last = combine(top,mid,first);
+    last.copy_to_slice(&mut dst[1020..]);
+}
+

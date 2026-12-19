@@ -1,0 +1,7 @@
+
+#[total]
+#[inline(always)]
+pub fn rsqrt_bits(raw:u32)->u32
+    ensures { specs.finite_answer raw result }
+{
+    if raw == 0 || raw >= 0x7f800000 { return 0; }

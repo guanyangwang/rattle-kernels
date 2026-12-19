@@ -1,0 +1,1 @@
+{"wrong":[["d + 268435455) >> 29) as u32;\n    y + 0x3e800000\n}\n\n#[total]\n#[inline(always)]\nfn promote","d + 268435457) >> 29) as u32;\n    y + 0x3e800000\n}\n\n#[total]\n#[inline(always)]\nfn promote"]],"lane":[["    ])\n}","    ]).rotate_elements_left::<1>()\n}"]]}

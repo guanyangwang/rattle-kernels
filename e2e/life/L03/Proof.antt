@@ -1,0 +1,120 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.life_core.specs use empty, put, self, nobody, write-word, byte-closed, into-words, from-words, outside
+from Rattle.life_core.specs use fresh, add-bit, filled, bit-read, all-bits, p-start, p-more, p-two, p-end
+from Rattle.life_core.crate.needs use pack-loop-j-preserved-goal, sweep-loop-j-preserved-goal, evolve-returns-goal
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, ◌<◌, ◌⊎◌, inl, inr
+from std.Path use ◌∙◌
+from native.List use length-set
+from Rattle.life_core.specs use tick, view, pv
+from Rattle.life_core.crate.needs use make_word-returns-goal, spread-returns-goal, unpack-loop-i-preserved-goal
+from Rattle.life_core.specs use cell, word-ok, prefix, lane
+from Prim.Native.Nat use ℕ, ◌*◌, ◌/◌, ◌%◌, ◌-◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Numbers.Simd use
+    get_or-zip_with, test_bit-bitmask, get_or-low_bits, get_or-select_lanes, length-low_bits
+from Rattle.core.specs.Numbers.Simd use bitmask, low_bits, select_lanes, zip_with
+from native.Bool use eqb
+from native.Bits use test_bit, test_bit_def
+from native.List use
+    get_or, get_or-replicate, get_or-take, get_or-drop, length, length-drop, length-replicate,
+    length-take_of_le, replicate, take, drop, get_or-append, get_or-append_right, get_elem?-eq-get_or
+from std.List use List, ◌++◌
+from std.Path use ap, sym
+from std.Bool use false
+pub ruleset default_tactic = (auto, with_elements, empty, put, self, nobody, write-word, byte-closed, into-words, from-words, outside, fresh, add-bit, filled, bit-read, all-bits, p-start, p-more, p-two, p-end)
+
+pub pack-loop-j-preserved {𝓁} : pack-loop-j-preserved-goal {𝓁}
+pack-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let lt = known.loop-j-test.is in
+    (omega only (known.j.is, lt), length-set _ _ _ ∙ inv.1,
+     rw known.j.is (write-word known.loop-j.dst (view known.args.src.now) known.loop-j.j known.make_word-dst.result
+         (omega only (lt, inv.1)) inv.2 known.make_word-dst.ensures.value))
+
+pub sweep-loop-j-preserved {𝓁} : sweep-loop-j-preserved-goal {𝓁}
+sweep-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let lt = known.loop-j-test.is in
+    (omega only (known.j.is, lt), length-set _ _ _ ∙ inv.1,
+     rw known.j.is (write-word known.loop-j.dst (tick (pv known.args.src.now)) known.loop-j.j known.calculate-dst.result
+         (omega only (lt, inv.1)) inv.2 known.calculate-dst.ensures.value))
+
+pub evolve-returns {𝓁} : evolve-returns-goal {𝓁}
+evolve-returns known legal =
+    let inv = known.loop-count.invariant in
+    let gt : 0 < known.args.t = grind_qf only known.if-t-eq0.is in
+    rw known.end-dst (elim known.if-count-t.branch [
+      inl way ↦
+        let odd : known.args.t ≡ known.loop-count.count + 1 =
+            omega only (known.loop-count-test.is, way.if-count-t.is) in
+        let last = p-more known.args.src.now _ _ known.loop-count.count inv.3 way.sweep-then-count-t.ensures.value in
+        rw way.dst-is (p-end _ _ _ _ gt (rw odd last) way.unpack.ensures.value)
+    | inr way ↦
+        let even : known.args.t ≡ known.loop-count.count = omega only (inv.0, way.if-count-t.is) in
+        rw way.dst-is (p-end _ _ _ _ gt (rw even inv.3) way.unpack-else-count-t.ensures.value)
+    ])
+
+pack-mask : (xs : List ℕ) (j : ℕ) → length xs ≡ 65536 → j < 1024 →
+    word-ok (bitmask (zip_with eqb (take 64 (drop (j * 64) xs)) (replicate 64 1))) (view xs) j
+pack-mask xs j len bound i below =
+    let s = j * 64 in
+    let n = drop s xs in
+    let long : 64 ≤ length n = omega only (length-drop s xs, len, bound) in
+    test_bit-bitmask _ i ∙ get_or-zip_with eqb (take 64 n) (replicate 64 1) i 0 0 false
+        (omega only (below, length-take_of_le 64 n long)) (omega only (below, length-replicate {A = ℕ} 64 1))
+    ∙ λ k. eqb ((get_or-take 64 n i 0 below ∙ get_or-drop s xs i 0) k) (get_or-replicate {A = ℕ} 1 0 64 below k)
+
+pub make_word-returns {𝓁} : make_word-returns-goal {𝓁}
+make_word-returns known =
+    rw (known.to_bitmask.ensures.bits, known.simd_eq.ensures.value, known.splat.ensures.value,
+        known.from_slice-bytes.ensures.value, known.index.ensures.value)
+       (pack-mask known.args.src.now known.args.j known.requires.0 known.requires.1)
+
+spread-lane : (v i : ℕ) → i < 64 →
+    lane (select_lanes (low_bits 64 v) (replicate 64 1) (replicate 64 0)) i ≡ cell (test_bit v i)
+spread-lane v i small =
+    get_or-select_lanes (low_bits 64 v) (replicate 64 1) (replicate 64 0) i 0
+       (omega only (length-low_bits 64 v, small))
+       (omega only (length-replicate {A = ℕ} 64 1, small)) (omega only (length-replicate {A = ℕ} 64 0, small)) ∙
+      rw (get_or-replicate {A = ℕ} 1 0 64 small, get_or-replicate {A = ℕ} 0 0 64 small)
+          (ap cell (get_or-low_bits 64 v i false small ∙ sym (test_bit_def v i)))
+
+pub spread-returns {𝓁} : spread-returns-goal {𝓁}
+spread-returns known i small =
+    rw (known.select.ensures.value, known.from_bitmask-mask.ensures.value, known.splat.ensures.value,
+        known.splat-2.ensures.value) (spread-lane known.args.v i small)
+
+copy-chunk : (xs dst chunk rest : List ℕ) (i : ℕ) →
+    i < 1024 → length dst ≡ 65536 → length chunk ≡ 64 → prefix dst (pv xs) (i * 64) →
+    ((k : ℕ) → k < 64 → lane chunk k ≡ cell (test_bit (get_or xs i 0) k)) →
+    prefix (take (i * 64) dst ++ (chunk ++ rest)) (pv xs) ((i + 1) * 64)
+copy-chunk xs dst chunk rest i ok dstlen datalen earlier digits j below =
+    let off = i * 64 in
+    let len = length-take_of_le off dst (omega only (dstlen, ok)) in
+    let cases : (j < off) ⊎ (off ≤ j) = omega in
+    elim cases [
+      inl before ↦
+        get_or-append (take off dst) _ 0 j (omega only (before, len))
+         ∙ get_or-take off dst j 0 before ∙ earlier j before
+    | inr reached ↦
+        let k = j - length (take off dst) in
+        let index : j / 64 ≡ i = omega only (reached, below) in
+        let lane-id : j % 64 ≡ k = omega only (len, reached, below) in
+        let kl : k < 64 = omega only (len, reached, below) in
+        get_or-append_right (take off dst) (chunk ++ rest) 0 j (omega only (reached, len))
+         ∙ get_or-append chunk rest 0 k (omega only (kl, datalen)) ∙ rw (index, lane-id) (digits k kl)
+    ]
+
+pub unpack-loop-i-preserved {𝓁} : unpack-loop-i-preserved-goal {𝓁}
+unpack-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let lt = known.loop-i-test.is in
+    let src = known.args.src.now in
+    let i = known.loop-i.i in
+    let read : known.element-src.value ≡ get_or src i 0 =
+        grind_qf only (known.element-src.is, get_elem?-eq-get_or src 0 {n = i} (omega only (known.requires.0, lt))) in
+    (omega only (known.i.is, lt), known.borrow-index.length ∙ inv.1,
+     rw (known.i.is, known.index.ensures.value.1, known.end-value, known.copy_to_slice.ensures.value)
+       (copy-chunk src known.loop-i.dst known.spread-bytes.result _ i lt inv.1
+          known.spread-bytes.range-length inv.2 (rw (← read) known.spread-bytes.ensures.value)))

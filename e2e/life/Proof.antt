@@ -1,0 +1,27 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.life_core.specs use tick-at, empty, put, finish, self, advance, two
+from Rattle.life_core.crate.needs use evolve-loop-count-preserved-goal, evolve-returns-goal
+from RattleGenerated.Prelude use inl, inr, ◌≡◌, ◌+◌
+pub ruleset default_tactic = (auto, with_elements, tick-at, empty, put, finish, self, advance, two)
+
+pub evolve-loop-count-preserved {𝓁} : evolve-loop-count-preserved-goal {𝓁}
+evolve-loop-count-preserved known =
+    let inv = known.loop-count.invariant in
+    (omega only (known.count.is, known.loop-count-test.is), inv.1, known.step.ensures.value.0,
+     rw known.count.is (two _ _ _ _ _ inv.3 known.step.ensures.value known.step-2.ensures.value))
+
+pub evolve-returns {𝓁} : evolve-returns-goal {𝓁}
+evolve-returns known legal =
+    let inv = known.loop-count.invariant in
+    rw known.end-dst (elim known.if-count-t.branch [
+      inl way ↦
+        let odd : known.args.t ≡ known.loop-count.count + 1 =
+            omega only (known.loop-count-test.is, way.if-count-t.is) in
+        rw (way.dst-is, way.copy_from_slice-then-count-t.ensures.value, odd)
+           (advance _ _ _ _ inv.3 way.step-then-count-t.ensures.value)
+    | inr way ↦
+        let even : known.args.t ≡ known.loop-count.count = omega only (inv.0, way.if-count-t.is) in
+        rw (way.dst-is, even) inv.3
+    ])

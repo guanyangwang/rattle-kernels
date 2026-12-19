@@ -1,0 +1,12 @@
+    dst.copy_from_slice(src);
+    let mut count = 0usize;
+    while count + 1 < t {
+        step(dst, tmp);
+        step(tmp, dst);
+        count += 2;
+    }
+    if count < t {
+        step(dst, tmp);
+        dst.copy_from_slice(tmp);
+    }
+}

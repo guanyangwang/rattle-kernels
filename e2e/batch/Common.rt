@@ -1,0 +1,36 @@
+#![targets("x86_64-linux")]
+
+#[total]
+#[inline(always)]
+pub fn scaled(raw: u32) -> u32
+    requires { (1065353216 ≤ raw) × (raw < 1082130432) }
+    ensures { result ≡ specs.decode raw × specs.valid result }
+{
+    if raw < 0x40000000 { raw - 0x3f000000 } else { (raw - 0x3f800000) * 2 }
+}
+
+#[total]
+#[inline(always)]
+fn cut(m: u32, y: u32) -> bool
+    requires { specs.valid m × (8388608 ≤ y) × (y ≤ 16777217) }
+    ensures { result ≡ specs.cut m y }
+{
+    let z = (2 * y - 1) as u128;
+    let mz = (m as u128) * z;
+    mz * z <= (1u128 << 73)
+}
+
+#[total]
+pub fn bisect(m: u32) -> u32
+    requires { specs.valid m }
+    ensures { specs.bracket m result }
+{
+    let mut lo = 8388608u32;
+    let mut hi = 16777217u32;
+    while lo + 1 < hi {
+        let mid = (lo + hi) >> 1;
+        if cut(m, mid) { lo = mid; } else { hi = mid; }
+    }
+    lo
+}
+

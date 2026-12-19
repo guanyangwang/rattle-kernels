@@ -1,0 +1,134 @@
+use core::simd::u64x4 as V;
+
+#[total]
+#[inline(always)]
+fn group(src: &[u64], y: usize, s: usize) -> V
+    requires { (length src.now ≡ 16384) × (y < 1024) × (s < 4) }
+    ensures { (k : ℕ) → k < 4 → specs.lane result k ≡ specs.lane src.now (s * 4096 + y * 4 + k) }
+{
+    let i = s * 4096 + y * 4;
+    V::from_array([src[i],src[i+1],src[i+2],src[i+3]])
+}
+
+#[total]
+#[inline(always)]
+fn prev(v:V) -> V
+    ensures { (k : ℕ) → k < 4 → specs.lane result k ≡ specs.lane v ((k + 3) % 4) }
+{
+    v.rotate_elements_right::<1>()
+}
+
+#[total]
+#[inline(always)]
+fn next(v:V) -> V
+    ensures { (k : ℕ) → k < 4 → specs.lane result k ≡ specs.lane v ((k + 1) % 4) }
+{
+    v.rotate_elements_left::<1>()
+}
+
+#[total]
+#[inline(always)]
+fn load(src: &[u64], y: usize, s: usize) -> (V,V,V)
+    requires { (length src.now ≡ 16384) × (y < 1024) × (s < 4) }
+    ensures { specs.placed src.now y s result }
+{
+    let l = group(src,y,(s+3)%4);
+    let m = group(src,y,s);
+    let r = group(src,y,(s+1)%4);
+    let a = if s == 0 { prev(l) } else { l };
+    let b = if s == 3 { next(r) } else { r };
+    (a,m,b)
+}
+
+#[total]
+#[inline(always)]
+fn west(prev: V, v: V) -> V
+    ensures { (k : ℕ) → k < 4 → specs.lane result k ≡ specs.left64 (specs.lane prev k) (specs.lane v k) }
+{
+    (v << V::splat(1)) | (prev >> V::splat(63))
+}
+
+#[total]
+#[inline(always)]
+fn east(v: V, next: V) -> V
+    ensures { (k : ℕ) → k < 4 → specs.lane result k ≡ specs.right64 (specs.lane v k) (specs.lane next k) }
+{
+    (v >> V::splat(1)) | (next << V::splat(63))
+}
+
+#[total]
+#[inline(always)]
+fn tally(l:V,c:V,r:V) -> (V,V,V,V,V)
+    ensures { (k : ℕ) → k < 4 → specs.fields result k ≡ specs.tally (specs.lane l k) (specs.lane c k) (specs.lane r k) }
+{
+    let p = l ^ r;
+    let q = l & r;
+    (p ^ c, c, q | (p & c), p, q)
+}
+
+#[total]
+#[inline(always)]
+fn counts(a: (V,V,V,V,V), b: (V,V,V,V,V), c: (V,V,V,V,V)) -> V
+    ensures { (k : ℕ) → k < 4 → specs.lane result k ≡ specs.merge (specs.fields a k) (specs.fields b k) (specs.fields c k) }
+{
+    let pair = a.0 ^ c.0;
+    let carry = (a.0 & c.0) | (pair & b.3);
+    let odd = pair ^ b.3;
+    let one = (a.2 ^ c.2) ^ (carry ^ b.4);
+    let over = (a.2 & c.2) | (carry & b.4);
+    let keep = one & (odd | b.1);
+    keep ^ (keep & over)
+}
+
+#[total]
+#[inline(always)]
+fn fetch(src: &[u64], y:usize,s:usize) -> ((V,V,V,V,V),(V,V,V))
+    requires { (length src.now ≡ 16384) × (y < 1024) × (s < 4) }
+    ensures { specs.placed src.now y s result.1 × specs.Ready result }
+{
+    let row = load(src,y,s);
+    (tally(west(row.0,row.1),row.1,east(row.1,row.2)),row)
+}
+
+#[total]
+#[inline(always)]
+fn combine(a:((V,V,V,V,V),(V,V,V)),b:((V,V,V,V,V),(V,V,V)),c:((V,V,V,V,V),(V,V,V))) -> V
+    requires { specs.Ready a × specs.Ready b × specs.Ready c }
+    ensures { specs.four a.1 b.1 c.1 result }
+{
+    counts(a.0,b.0,c.0)
+}
+
+#[total]
+#[inline(always)]
+fn strip(src: &[u64], dst: &mut [u64], s:usize)
+    requires {
+        (length src.now ≡ 16384) × (length dst.old ≡ 16384) × (s < 4) ×
+               specs.words dst.old (specs.tick (specs.pv src.now)) (s * 4096)
+    }
+    ensures { specs.words dst.new (specs.tick (specs.pv src.now)) ((s + 1) * 4096) }
+{
+    let mut top = fetch(src,1023,s);
+    let mut mid = fetch(src,0,s);
+    let mut j = 0usize;
+    while j < 1024 {
+        let bot = fetch(src,(j+1)%1024,s);
+        let line = combine(top,mid,bot);
+        line.copy_to_slice(&mut dst[(s*1024+j)*4..]);
+        top = mid;
+        mid = bot;
+        j += 1;
+    }
+}
+
+#[total]
+fn sweep(src: &[u64], dst: &mut [u64])
+    requires { (length src.now ≡ 16384) × (length dst.old ≡ 16384) }
+    ensures { specs.stored dst.new (specs.tick (specs.pv src.now)) }
+{
+    strip(src,dst,0);
+    strip(src,dst,1);
+    strip(src,dst,2);
+    strip(src,dst,3);
+}
+

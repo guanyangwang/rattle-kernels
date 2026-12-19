@@ -1,0 +1,12 @@
+    let mut i = 0usize;
+    while src.len() - i >= 8 {
+        let xs = U::from_slice(&src[i..]);
+        let ys = block(xs);
+        ys.copy_to_slice(&mut dst[i..]);
+        i += 8;
+    }
+    while i < src.len() {
+        dst[i] = rsqrt_bits(src[i]);
+        i += 1;
+    }
+}

@@ -1,0 +1,4 @@
+    let z = normalize(raw);
+    let v = small(z.0);
+    8388608 * z.1 + (v - 1048576000)
+}

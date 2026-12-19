@@ -1,0 +1,9 @@
+
+#[total]
+pub fn rsqrt_batch(src: &[u32],dst:&mut [u32])
+    ensures {
+        length src.now ≡ length dst.old →
+        (length dst.new ≡ length src.now) × specs.correct src.now dst.new (length src.now)
+    }
+{
+    if src.len() != dst.len() { return; }

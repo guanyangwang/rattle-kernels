@@ -1,0 +1,7 @@
+#[total]
+pub fn evolve(src: &[u8], dst: &mut [u8], tmp: &mut [u8],
+              a: &mut [u64], b: &mut [u64], t: usize)
+    ensures { specs.legal src.now dst.old tmp.old a.old b.old t → specs.evolved src.now dst.new t }
+{
+    if src.len() != 65536 || dst.len() != 65536 || tmp.len() != 65536
+        || a.len() != 1024 || b.len() != 1024 || t > 96 { return; }

@@ -1,0 +1,13 @@
+#[total]
+#[inline(always)]
+fn estimate(raw: u32) -> u64
+    requires { (1065353216 ≤ raw) × (raw < 1082130432) }
+    ensures { specs.Close (specs.decode raw) result }
+{
+    let wide = ((raw as u64) + 7516192768) * 536870912;
+    let x = core::num::MaybeNan::<f64>::new(f64::from_bits(wide));
+    let reciprocal = core::num::MaybeNan::<f64>::new(1.0f64) / x.sqrt();
+    let bits = reciprocal.to_bits();
+    bits - 0x3fd0000000000000
+}
+

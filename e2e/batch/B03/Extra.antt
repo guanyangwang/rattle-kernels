@@ -1,0 +1,345 @@
+
+abbrev pub Small : ℕ → Type 0
+Small n = (8388608 ≤ n) × (n ≤ 16777216)
+
+abbrev pub RoundBand : ℕ → ℕ → ℕ → Type 0
+RoundBand a b q = (2 * a ≤ (2 * q + 1) * b) × (2 * q * b ≤ 2 * a + b)
+
+pub close-div : (a b : ℕ) → 0 < b → RoundBand a b (closest a b)
+close-div a b p = omega only (closest_near a b p)
+
+rescale : (v : Float) (a c b d : ℕ) → 0 < c → a * d ≡ b * c →
+    HasValue v false a c → HasValue v false b d
+rescale (fin sign r e) a c b d cp eq h =
+    (h.0, Nat.eq_of_mul-eq-mul_right c cp _ _ (omega only (ap (λ n. n * d) h.1, ap (λ n. n * down e) eq)))
+rescale (inf _) _ _ _ _ _ _ bot = absurd bot
+rescale (nan _ _ _) _ _ _ _ _ _ bot = absurd bot
+
+pub unpack : (x : ℕ) → 1065353216 ≤ x → x < 1082130432 →
+    HasValue (of_bits binary32 x) false (decode x) 8388608
+unpack x lo hi =
+    let s : leb 2147483648 x ≡ false = grind_qf in
+    let ranges : (x < 1073741824) ⊎ (1073741824 ≤ x) = omega in
+    elim ranges [
+      inl l ↦
+        let e : x % 2147483648 / 8388608 ≡ 127 = omega in
+        let k : 8388608 + x % 8388608 ≡ decode x = grind_qf in
+        rw (s, e, k) (rescale _ _ _ _ _ omega omega (odd_sign 24 false (decode x) 126 149))
+    | inr h ↦
+        let e : x % 2147483648 / 8388608 ≡ 128 = omega in
+        let k : 8388608 + x % 8388608 ≡ x - 1065353216 = omega in
+        let d : decode x ≡ (x - 1065353216) * 2 = grind_qf in
+        rw (s, e, k, d) (rescale _ _ _ _ _ omega omega (odd_sign 24 false (x - 1065353216) 127 149))
+    ]
+
+-- In [1,2), a binary32 result is a count of 2^-23 steps.
+pub rnd-root : (a : ℕ) → 2 ^ 2272 ≤ a → a < 2 ^ 2273 →
+    (r : ℕ) × Small r × RoundBand a (2 ^ 2249) r ×
+    HasValue (round binary32 false a (2 ^ 2272)) false r 8388608
+rnd-root a lo hi =
+    let n = a * 2 ^ 149 in
+    let d = 2 ^ 2272 in
+    let k : size (n / d) ≡ 150 = size_exact (n / d) 149 (omega only lo) (omega only hi) in
+    let q = kept 24 n d in
+    let h : Small q = (kept-ge 24 n d omega (omega only k), kept-le 24 n d) in
+    let form : q ≡ closest a (2 ^ 2249) =
+        rw k (closest_same n (d * 2 ^ 126) a (2 ^ 2249) omega omega omega) in
+    let aok : HasValue (round binary32 false a d) false (q * 2 ^ 126) (2 ^ 149) =
+        let u : units binary32 false q 126 ≡ round binary32 false a d =
+            ap (units binary32 false q) (sym (ap (λ x. x - 24) k)) in
+        rw (← u) (units_val binary32 false q 126 (omega only h.1)) in
+    (q, h, rw form (close-div a (2 ^ 2249) omega), rescale _ _ _ _ _ omega omega aok)
+
+abbrev pub RootBand : ℕ → ℕ → Type 0
+RootBand m r = ((2 * r - 1) * (2 * r - 1) ≤ m * 33554432) ×
+               (m * 33554432 ≤ (2 * r + 1) * (2 * r + 1))
+
+-- Reflect order by monotonicity of squaring. All terms are naturals.
+sq-lt : (a b : ℕ) → a * a < b * b → a < b
+sq-lt a b ab =
+    let s : (a < b) ⊎ (b ≤ a) = omega in
+    elim s [ inl lt ↦ lt | inr ge ↦ absurd (omega only (ab, mul-le-mul ge ge)) ]
+
+sq-le : (a b : ℕ) → a * a ≤ b * b → a ≤ b
+sq-le a b ab = omega only (sq-lt a (b + 1) (omega only ab))
+
+root-size : (m c : ℕ) → valid m → c * c ≤ m * 2 ^ 4519 → m * 2 ^ 4519 < (c + 1) * (c + 1) →
+    (2 ^ 2271 ≤ c) × (c < 2 ^ 2272)
+root-size m c h small big =
+    (omega only (sq-lt (2 ^ 2271) (c + 1) (omega only (h.0, big))),
+     sq-lt c (2 ^ 2272) (omega only (small, h.1)))
+
+-- root_twice encodes exact integrality in its low bit. Thus rounding
+-- it is on the same side of either binary32 midpoint as the actual root.
+root-bound : (m c r : ℕ) → Small r → c * c ≤ m * 2 ^ 4519 → m * 2 ^ 4519 < (c + 1) * (c + 1) →
+    RoundBand (2 * c + cond (eqb (c * c) (m * 2 ^ 4519)) 0 1) (2 ^ 2249) r → RootBand m r
+root-bound m c r h small big band =
+    let a : (2 * r - 1) * 2 ^ 2247 ≤ c = grind_qf only (h.0, band.1) in
+    let b : (c + 1 ≤ (2 * r + 1) * 2 ^ 2247) ⊎
+        ((c ≤ (2 * r + 1) * 2 ^ 2247) × (c * c ≡ m * 2 ^ 4519)) =
+        grind_qf only band.0 in
+    (omega only (small, mul-le-mul a a), elim b [
+      inl before ↦ omega only (big, mul-le-mul before before)
+    | inr (upto, exact) ↦ omega only (exact, mul-le-mul upto upto)
+    ])
+
+pub rounded-root : (m : ℕ) → valid m →
+    (r : ℕ) × Small r × RootBand m r ×
+    HasValue (round binary32 false (root_twice (m * 2 ^ 4519)) (2 ^ 2272)) false r 8388608
+rounded-root m range =
+    let n = m * 2 ^ 4519 in
+    let c = root_below (size n) n in
+    let a = root_twice n in
+    let (small, big) = whole_part n in
+    let bounds = root-size m c range small big in
+    let lo : 2 ^ 2272 ≤ a = omega only bounds.0 in
+    let hi : a < 2 ^ 2273 = grind_qf only bounds.1 in
+    let (r, digits, near, value) = rnd-root a lo hi in
+    (r, digits, root-bound m c r digits small big near, value)
+
+pub actual-root : (x : Float) (m : ℕ) → valid m → HasValue x false m 8388608 →
+    (r : ℕ) × Small r × RootBand m r × HasValue (sqrt binary32 x) false r 8388608
+actual-root (inf _) _ _ h = absurd h
+actual-root (nan _ _ _) _ _ h = absurd h
+actual-root (fin _ zero e) m range h =
+    absurd (omega only (h.1, mul-pos {m = m} (omega only range.0) (down_pos e)))
+actual-root (fin true (suc n) e) _ _ h = absurd (grind_qf only h.0)
+actual-root (fin false (suc n) e) m range h =
+    let d : suc n * up e * 2 ^ 4542 / down e ≡ m * 2 ^ 4519 =
+        Nat.div-eq_of_eq-mul_left (down_pos e) (omega only h.1) in
+    rw d (rounded-root m range)
+
+-- Dividing the exact numerator 1 by the binary32 square root r/2^23.
+abbrev pub Quotient : ℕ → Float → Type 0
+Quotient r v = (g : ℕ) × Small g × RoundBand (2 ^ 47) r g × HasValue v false g 16777216
+
+round-recip : (a b r : ℕ) → Small r → 0 < a → 0 < b → a * r ≡ 8388608 * b →
+    Quotient r (round binary32 false a b)
+round-recip a b r h pa pb eq =
+    let cases : (r ≡ 8388608) ⊎ (8388608 < r) = omega only h.0 in
+    elim cases [
+      inl same ↦
+        let ab : a ≡ b = omega only (eq, ap (λ z. a * z) same) in
+        (16777216, (omega, omega), omega only same,
+         rescale _ _ _ _ _ pb (omega only ab)
+            (round_exact binary32 false a b 1 149 pb omega omega (omega only ab)))
+    | inr gt ↦
+        let n = a * 2 ^ 149 in
+        let lo : 2 ^ 148 ≤ n / b =
+            (Nat.le-div_iff_mul-le pb).1 (omega only (eq, mul-le-mul_left a h.1)) in
+        let hi : n / b < 2 ^ 149 =
+            (Nat.div-lt_iff_lt-mul pb).1 (omega only (eq, Nat.mul-lt-mul_of_pos_left gt pa)) in
+        let k : size (n / b) ≡ 149 = size_exact (n / b) 148 lo hi in
+        let q = kept 24 n b in
+        let digits : Small q = (kept-ge 24 n b omega (omega only k), kept-le 24 n b) in
+        let form : q ≡ closest (2 ^ 47) r =
+            rw k (closest_same n (b * 2 ^ 125) (2 ^ 47) r (omega only pb) (omega only gt) (omega only eq)) in
+        let u : units binary32 false q 125 ≡ round binary32 false a b =
+            ap (units binary32 false q) (sym (ap (λ x. x - 24) k)) in
+        (q, digits, rw form (close-div (2 ^ 47) r (omega only gt)), rw (← u)
+          (rescale _ _ _ _ _ omega omega (units_val binary32 false q 125 (omega only digits.1))))
+    ]
+
+abbrev pub one : Float
+one = fin false 1 (nonnegative 0)
+
+pub actual-div : (x : Float) (r : ℕ) → Small r → HasValue x false r 8388608 →
+    Quotient r (div binary32 one x)
+actual-div (inf _) _ _ h = absurd h
+actual-div (nan _ _ _) _ _ h = absurd h
+actual-div (fin true _ _) _ _ h = absurd (grind_qf only h.0)
+actual-div (fin false n e) r range h =
+    let eq : (1 * up (nonnegative 0) * down e) * r ≡ 8388608 * (n * up e * down (nonnegative 0)) =
+        omega only h.1 in
+    let positive : 0 < n * up e = omega only (h.1, mul-pos {m = r} (omega only range.0) (down_pos e)) in
+    let nz : eqb n 0 ≡ false = grind_qf only positive in
+    rw nz (round-recip _ _ r range (omega only (down_pos e)) (omega only positive) eq)
+
+-- This also proves the encoding used by the result contract, including 1.0.
+pub pack : (v : Float) (g : ℕ) → Small g → HasValue v false g 16777216 →
+    to_bits binary32 v ≡ 1048576000 + g
+pack (inf _) _ _ h = absurd h
+pack (nan _ _ _) _ _ h = absurd h
+pack (fin s m e) g digits h =
+    let z : m * up e * 2 ^ 149 / down e ≡ g * 2 ^ 125 =
+        Nat.div-eq_of_eq-mul_left (down_pos e) (omega only h.1) in
+    let cases : (g < 16777216) ⊎ (g ≡ 16777216) = omega only digits.1 in
+    rw (z, h.0) (elim cases [
+      inl ordinary ↦
+        let k : size (g * 2 ^ 125) ≡ 149 = size_exact (g * 2 ^ 125) 148
+          (omega only digits.0) (omega only ordinary) in
+        rw k (omega only)
+    | inr exact ↦ rw exact refl
+    ])
+
+pub unforget : (v : Float) (m d : ℕ) → HasValue (canonicalize v) false m d → HasValue v false m d
+unforget (inf _) _ _ h = absurd h
+unforget (nan _ _ _) _ _ h = absurd h
+unforget (fin _ _ _) _ _ h = h
+
+forget : (v : Float) (m d : ℕ) → HasValue v false m d → HasValue (canonicalize v) false m d
+forget (inf _) _ _ h = absurd h
+forget (nan _ _ _) _ _ h = absurd h
+forget (fin _ _ _) _ _ h = h
+
+-- Rounding the reciprocal introduces at most half a step. Moving the
+-- square root to an adjacent midpoint contributes at most one further step.
+abbrev pub Near : ℕ → ℕ → Type 0
+Near m g = Small g × (cut m (g - 1) ≡ true) × (cut m (g + 2) ≡ false)
+
+pub within-one : (m r g : ℕ) → valid m → Small r → RootBand m r →
+    Small g → RoundBand (2 ^ 47) r g → Near m g
+within-one m r g h digits square span divs =
+    let a = 2 * (g - 1) - 1 in
+    let b = 2 * (g + 2) - 1 in
+    let eq : a + 3 ≡ 2 * g = omega only span.0 in
+    let below : (2 * r + 1) * a ≤ 2 ^ 49 =
+        omega only (digits.0, span.1, divs.1, eq, ap (λ n. n * r) eq) in
+    let low : m * a * a ≤ 2 ^ 73 =
+        omega only (mul-le-mul_right (a * a) square.1, mul-le-mul below below) in
+    let eqb' : b ≡ 2 * g + 3 = omega in
+    let eqr : 2 * r - 1 + 1 ≡ 2 * r = omega only digits.0 in
+    let cases : (r ≡ 8388608) ⊎ (8388608 < r) = omega only digits.0 in
+    let high : 2 ^ 73 < m * b * b =
+      elim cases [
+        inl smallest ↦
+          let ge : 33554433 ≤ b = omega only (rw smallest at divs, eqb') in
+          omega only (mul-le-mul h.0 (mul-le-mul ge ge))
+      | inr larger ↦
+          let above : 2 ^ 49 + 1 ≤ (2 * r - 1) * b =
+              omega only (larger, span.1, divs.0, eqb', ap (λ n. n * r) eqb', ap (λ n. n * b) eqr) in
+          omega only (mul-le-mul_right (b * b) square.0, mul-le-mul above above)
+      ] in
+    (span, grind_qf only low, grind_qf only high)
+
+abbrev pub Seed : ℕ → Float
+Seed raw = div binary32 one (sqrt binary32 (canonicalize (of_bits binary32 raw)))
+
+pub estimate-bound : (raw bits : ℕ) → 1065353216 ≤ raw → raw < 1082130432 →
+    bits < 2 ^ 32 → canonicalize (of_bits binary32 bits) ≡ Seed raw →
+    (1056964608 ≤ bits) × (bits ≤ 1065353216) × Near (decode raw) (bits - 1048576000)
+estimate-bound raw bits lo hi ub eq =
+    let m = decode raw in
+    let h = decode-valid raw lo hi in
+    let x = canonicalize (of_bits binary32 raw) in
+    let (r, s, root, computed) = actual-root x m h (forget _ _ _ (unpack raw lo hi)) in
+    let (g, digs, rounded, val) = actual-div (sqrt binary32 x) r s computed in
+    let close = within-one m r g h s root digs rounded in
+    let read : HasValue (of_bits binary32 bits) false g 16777216 =
+        unforget (of_bits binary32 bits) g 16777216 (rw eq val) in
+    let rep : bits ≡ 1048576000 + g =
+        sym (to_bits-of_bits binary32 bits ub) ∙ pack _ _ digs read in
+    let back : bits - 1048576000 ≡ g = omega only rep in
+    (omega only (digs.0, rep), omega only (digs.1, rep), rw back close)
+
+-- A cut at the predecessor and failure at g+2 enclose every solution.
+pub distance : (m g y : ℕ) → Near m g → bracket m y →
+    (y ≤ g + 1) × (g ≤ y + 1)
+distance m g y near h =
+    let inc : (p q : ℕ) → p ≤ q → cut m q ≡ true → cut m p ≡ true =
+          λ p q le hit. grind_qf only (hit, scale-sq m (2 * p - 1) (2 * q - 1) (omega only le)) in
+    let first : (y ≤ g + 1) ⊎ (g + 2 ≤ y) = omega in
+    let second : (g ≤ y + 1) ⊎ (y + 1 ≤ g - 1) = omega in
+    (elim first [ inl ok ↦ ok | inr le ↦ absurd (grind_qf only (near.2, inc (g + 2) y le h.2)) ],
+     elim second [ inl ok ↦ ok | inr le ↦ absurd (grind_qf only (h.3, inc (y + 1) (g - 1) le near.1)) ])
+-- Reuse a single lower midpoint square to recover the upper comparison.
+pub gap : (m y : ℕ) → 1 ≤ y →
+    m * (2 * y - 1) * (2 * y - 1) + 8 * m * y ≡ m * (2 * (y + 1) - 1) * (2 * (y + 1) - 1)
+gap m y lo =
+    let step : (2 * (y + 1) - 1) ≡ (2 * y - 1) + 2 = omega in
+    let times : (2 * y - 1) + 1 ≡ 2 * y = omega in
+    rw step (omega (ap (λ k. 4 * m * k) times))
+
+abbrev pub product : ℕ → ℕ → ℕ
+product m y = m * (2 * y - 1) * (2 * y - 1)
+
+-- Near confines both midpoints to a narrow window around a multiple of 2^64.
+-- Consequently the sign bit of the low limb alone decides the exact cut.
+abbrev pub Window : ℕ → Type 0
+Window p = (2 ^ 73 < p + 2 ^ 63) × (p < 2 ^ 73 + 2 ^ 63)
+
+pub close-products : (m g : ℕ) → valid m → Near m g →
+    Window (product m g) × Window (product m (g + 1))
+close-products m g h near =
+    let lower : product m (g - 1) ≤ 2 ^ 73 = grind_qf only near.1 in
+    let upper : 2 ^ 73 < product m (g + 2) = grind_qf only near.2 in
+    let a = gap m (g - 1) (omega only near.0.0) in
+    let z : g - 1 + 1 ≡ g = omega only near.0.0 in
+    let b = gap m g (omega only near.0.0) in
+    let c = gap m (g + 1) omega in
+    let e : g + 1 + 1 ≡ g + 2 = omega in
+    let diff : (n : ℕ) → n ≤ 16777217 → 8 * m * n ≤ 2 ^ 53 =
+        λ n low. omega only (mul-le-mul (m' h) low) in
+    omega only (lower, upper, rw z at a, b, rw e at c,
+       diff (g - 1) (omega only near.0.1), diff g (omega only near.0.1), diff (g + 1) (omega only near.0.1))
+  where
+    m' : {a : ℕ} → valid a → a ≤ 33554432
+    m' h = omega only h.1
+
+pub sign : (m y : ℕ) → 8388608 ≤ y → Window (product m y) →
+    product m y % (2 ^ 64) / (2 ^ 63) ≡ cond (cut m y) 1 0
+sign m y lo hit =
+    let odd : 2 * (y - 1) + 1 ≡ 2 * y - 1 = omega only lo in
+    let impossible : product m y ≡ 2 ^ 73 → ⊥ =
+        λ same. odd-impossible 73 (m * (2 * y - 1)) (y - 1) (omega only lo) (rw odd same) in
+    grind_qf only (hit.0, hit.1, impossible)
+
+pub wrap-pair : (m g : ℕ) → valid m → Near m g →
+    (product m g % (2 ^ 64) / (2 ^ 63) ≡ cond (cut m g) 1 0) ×
+    ((product m g % (2 ^ 64) + 8 * m * g) % (2 ^ 64) / (2 ^ 63) ≡ cond (cut m (g + 1)) 1 0)
+wrap-pair m g h near =
+    let w = close-products m g h near in
+    (sign m g near.0.0 w.0,
+     omega only (gap m g (omega only near.0.0), sign m (g + 1) (omega only near.0.0) w.1))
+
+-- Plain scalar and SIMD arithmetic may supply any NaN payload. For our
+-- inputs the square root and reciprocal proofs also establish finiteness.
+abbrev pub GoodSeed : ℕ → ℕ → Type 0
+GoodSeed raw bits = (1056964608 ≤ bits) × (bits ≤ 1065353216) × Near (decode raw) (bits - 1048576000)
+
+pub value-seed : (raw : ℕ) (root result : Float) → 1065353216 ≤ raw → raw < 1082130432 →
+    canonicalize root ≡ sqrt binary32 (of_bits binary32 raw) →
+    canonicalize result ≡ div binary32 one root →
+    GoodSeed raw (to_bits binary32 result)
+value-seed raw root result lo hi r-eq g-eq =
+    let m = decode raw in
+    let h = decode-valid raw lo hi in
+    let (r, s, square, rv) = actual-root _ m h (unpack raw lo hi) in
+    let value = unforget root r 8388608 (rw r-eq rv) in
+    let (g, digits, rounded, val) = actual-div root r s value in
+    let close = within-one m r g h s square digits rounded in
+    let eq = pack result g digits (unforget result _ _ (rw g-eq val)) in
+    let back : to_bits binary32 result - 1048576000 ≡ g = omega only eq in
+    (omega only (digits.0, eq), omega only (digits.1, eq), rw back close)
+
+pub plain-seed : (raw : ℕ) (root : Float) → 1065353216 ≤ raw → raw < 1082130432 →
+    canonicalize root ≡ sqrt binary32 (of_bits binary32 raw) →
+    GoodSeed raw (to_bits binary32 (div binary32 one root))
+plain-seed raw root lo hi eq =
+    let h = decode-valid raw lo hi in
+    let (r, s, square, rv) = actual-root _ (decode raw) h (unpack raw lo hi) in
+    let (g, digits, rounded, val) = actual-div root r s (unforget root r 8388608 (rw eq rv)) in
+    let close = within-one _ r g h s square digits rounded in
+    let rep = pack _ g digits val in
+    let back : to_bits binary32 (div binary32 one root) - 1048576000 ≡ g = omega only rep in
+    (omega only (digits.0, rep), omega only (digits.1, rep), rw back close)
+
+pub justified : Float → Float → Type 0
+justified x y = (raw : ℕ) → x ≡ of_bits binary32 raw →
+    1065353216 ≤ raw → raw < 1082130432 → GoodSeed raw (to_bits binary32 y)
+
+abbrev pub number : List Float → ℕ → Float
+number xs i = get_or xs i one
+
+abbrev pub bits32 : ℕ → Float
+bits32 = of_bits binary32
+
+pub justified-bits : (raw : ℕ) (g : Float) → justified (bits32 raw) g →
+    1065353216 ≤ raw → raw < 1082130432 → GoodSeed raw (to_bits binary32 g)
+unfolding justified
+justified-bits raw g h = h raw refl
+
+pub root-div : (x r y : Float) → canonicalize r ≡ sqrt binary32 x →
+    canonicalize y ≡ div binary32 one r → justified x y
+unfolding justified
+root-div x r y root divide raw bits lo hi = value-seed raw r y lo hi (rw bits at root) divide

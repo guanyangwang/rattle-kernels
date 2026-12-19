@@ -1,0 +1,8 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "rsqrt",
+    deps = ["//rsqrt:rsqrt_core", "@rattle//library/std"],
+    o3 = True,
+    whole_program = True,
+)

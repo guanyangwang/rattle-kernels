@@ -1,0 +1,41 @@
+use core::simd::{u32x8 as U, f32x8 as F};
+use core::simd::StdFloat;
+
+#[total]
+#[inline(always)]
+fn estimate8(x: F) -> F
+    ensures { (k : ℕ) → k < 8 → specs.justified (specs.number x k) (specs.number result k) }
+{
+    let roots = x.sqrt();
+    F::splat(1.0f32) / roots
+}
+
+#[total]
+#[inline(always)]
+fn finish(raw:u32, guess:f32)->u32
+    requires { specs.justified (specs.bits32 raw) guess }
+    ensures { specs.answer raw result }
+{
+    if raw < 0x3f800000 || raw >= 0x40800000 { return 0; }
+    let m = scaled(raw);
+    let g = guess.to_bits() - 0x3e800000;
+    adjust(m,g) + 0x3e800000
+}
+
+#[total]
+#[inline(always)]
+fn block(xs: U) -> U
+    ensures { specs.correct xs result 8 }
+{
+    let a = xs.to_array();
+    let x = F::from_array([
+        f32::from_bits(a[0]),f32::from_bits(a[1]),f32::from_bits(a[2]),f32::from_bits(a[3]),
+        f32::from_bits(a[4]),f32::from_bits(a[5]),f32::from_bits(a[6]),f32::from_bits(a[7])
+    ]);
+    let r = estimate8(x).to_array();
+    U::from_array([
+        finish(a[0],r[0]),finish(a[1],r[1]),finish(a[2],r[2]),finish(a[3],r[3]),
+        finish(a[4],r[4]),finish(a[5],r[5]),finish(a[6],r[6]),finish(a[7],r[7])
+    ])
+}
+

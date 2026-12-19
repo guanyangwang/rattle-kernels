@@ -1,0 +1,1 @@
+{"wrong":[["return g + 1;","return g;"]],"seed":[["let guess = estimate(raw);","let guess = 8388608u32;"]]}

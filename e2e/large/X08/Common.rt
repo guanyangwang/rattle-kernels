@@ -1,0 +1,49 @@
+#![targets("x86_64-linux")]
+
+use core::simd::prelude::*;
+use core::simd::{u8x64 as Bytes, Mask};
+
+#[total]
+#[inline(always)]
+fn make_word(src: &[u8], j: usize) -> u64
+    requires { (length src.now ≡ 1048576) × (j < 16384) }
+    ensures { specs.word-ok result (specs.view src.now) j }
+{
+    let bytes = Bytes::from_slice(&src[j*64..]);
+    bytes.simd_eq(Bytes::splat(1)).to_bitmask()
+}
+
+#[total]
+fn pack(src: &[u8], dst: &mut [u64])
+    requires { (length src.now ≡ 1048576) × (length dst.old ≡ 16384) }
+    ensures { specs.stored dst.new (specs.view src.now) }
+{
+    let mut j = 0usize;
+    while j < 16384 {
+        dst[j] = make_word(src, j/4%1024*16 + j%4*4 + j/4096);
+        j += 1;
+    }
+}
+
+#[total]
+#[inline(always)]
+fn spread(v: u64) -> Bytes
+    ensures { (k : ℕ) → k < 64 → specs.lane result k ≡ specs.cell (specs.test_bit v k) }
+{
+    let mask = Mask::<i8,64>::from_bitmask(v);
+    mask.select(Bytes::splat(1), Bytes::splat(0))
+}
+
+#[total]
+fn unpack(src: &[u64], dst: &mut [u8])
+    requires { (length src.now ≡ 16384) × (length dst.old ≡ 1048576) }
+    ensures { specs.complete dst.new (specs.pv src.now) }
+{
+    let mut i = 0usize;
+    while i < 16384 {
+        let bytes = spread(src[i%4*4096 + i/16*4 + i/4%4]);
+        bytes.copy_to_slice(&mut dst[i*64..]);
+        i += 1;
+    }
+}
+

@@ -1,0 +1,39 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.life_core.crate.given use make_word-given, pack-given, unpack-given, sweep-given, evolve-given
+from Rattle.life_core.specs use view, tick, prefix, filling, words, pv, stored, run
+from RattleGenerated.Prelude use length, ◌≡◌, ◌≤◌, ◌-◌, ◌<◌
+
+abbrev pub make_word {𝓁} : make_word-given {𝓁, _}
+make_word = record {
+    loop-k = λ now. (now.k ≤ 64) × filling now.v (view now.src.now) now.j now.k;
+    loop-k-measure = λ now. 64 - now.k;
+}
+
+abbrev pub pack {𝓁} : pack-given {𝓁, _}
+pack = record {
+    loop-j = λ now. (now.j ≤ 16384) × (length now.dst.old ≡ 16384) ×
+        words now.dst.old (view now.src.now) now.j;
+    loop-j-measure = λ now. 16384 - now.j;
+}
+
+abbrev pub unpack {𝓁} : unpack-given {𝓁, _}
+unpack = record {
+    loop-i = λ now. (now.i ≤ 1048576) × (length now.dst.old ≡ 1048576) ×
+        prefix now.dst.old (pv now.src.now) now.i;
+    loop-i-measure = λ now. 1048576 - now.i;
+}
+
+abbrev pub sweep {𝓁} : sweep-given {𝓁, _}
+sweep = record {
+    loop-j = λ now. (now.j ≤ 16384) × (length now.dst.old ≡ 16384) ×
+        words now.dst.old (tick (pv now.src.now)) now.j;
+    loop-j-measure = λ now. 16384 - now.j;
+}
+
+abbrev pub evolve {𝓁} : evolve-given {𝓁, _}
+evolve = record {
+    loop-count = λ now. (now.count ≤ now.t) × (now.t ≤ 96) × (length now.b.old ≡ 16384) ×
+        stored now.a.old (run now.count (view now.src.now));
+    loop-count-measure = λ now. now.t - now.count;
+}

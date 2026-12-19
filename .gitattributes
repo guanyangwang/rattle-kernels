@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.png binary
+*.rt text eol=lf whitespace=-blank-at-eof
+*.antt text eol=lf whitespace=-blank-at-eof
+*.gif binary

@@ -1,0 +1,3 @@
+use native.Nat as Nat
+from std.Path use ◌∙◌
+from Prim.Native.Nat use ◌%◌

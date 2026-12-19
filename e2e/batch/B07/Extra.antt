@@ -1,0 +1,321 @@
+
+abbrev pub Small : ℕ → Type 0
+Small n = (8388608 ≤ n) × (n ≤ 16777216)
+
+abbrev pub RoundBand : ℕ → ℕ → ℕ → Type 0
+RoundBand a b q = (2 * a ≤ (2 * q + 1) * b) × (2 * q * b ≤ 2 * a + b)
+
+pub close-div : (a b : ℕ) → 0 < b → RoundBand a b (closest a b)
+close-div a b p = omega only (closest_near a b p)
+
+rescale : (v : Float) (a c b d : ℕ) → 0 < c → a * d ≡ b * c →
+    HasValue v false a c → HasValue v false b d
+rescale (fin sign r e) a c b d cp eq h =
+    (h.0, Nat.eq_of_mul-eq-mul_right c cp _ _ (omega only (ap (λ n. n * d) h.1, ap (λ n. n * down e) eq)))
+rescale (inf _) _ _ _ _ _ _ bot = absurd bot
+rescale (nan _ _ _) _ _ _ _ _ _ bot = absurd bot
+
+abbrev pub Wide : ℕ → Type 0
+Wide n = (4503599627370496 ≤ n) × (n ≤ 9007199254740992)
+
+
+abbrev pub widen : ℕ → ℕ
+widen raw = (raw + 7516192768) * 536870912
+
+pub unpack : (x : ℕ) → 1065353216 ≤ x → x < 1082130432 →
+    HasValue (of_bits binary64 (widen x)) false (decode x) 8388608
+unpack x lo hi =
+    let v = widen x in
+    let s : leb (2 ^ 63) v ≡ false = grind_qf in
+    let ranges : (x < 1073741824) ⊎ (1073741824 ≤ x) = omega in
+    elim ranges [
+      inl l ↦
+        let e : v % (2 ^ 63) / (2 ^ 52) ≡ 1023 = omega in
+        let k : 2 ^ 52 + v % (2 ^ 52) ≡ decode x * 536870912 = grind_qf in
+        rw (s, e, k) (rescale _ _ _ _ _ omega omega (odd_sign 53 false (decode x * 536870912) 1022 1074))
+    | inr h ↦
+        let e : v % (2 ^ 63) / (2 ^ 52) ≡ 1024 = omega in
+        let k : 2 ^ 52 + v % (2 ^ 52) ≡ (x - 1065353216) * 536870912 = omega in
+        let d : decode x ≡ (x - 1065353216) * 2 = grind_qf in
+        rw (s, e, k, d) (rescale _ _ _ _ _ omega omega (odd_sign 53 false ((x - 1065353216) * 536870912) 1023 1074))
+    ]
+
+-- In [1,2), a binary64 result is a count of 2^-52 steps.
+pub rnd-root : (a : ℕ) → 2 ^ 2272 ≤ a → a < 2 ^ 2273 →
+    (r : ℕ) × Wide r × RoundBand a (2 ^ 2220) r ×
+    HasValue (round binary64 false a (2 ^ 2272)) false r 4503599627370496
+rnd-root a lo hi =
+    let n = a * 2 ^ 1074 in
+    let d = 2 ^ 2272 in
+    let k : size (n / d) ≡ 1075 = size_exact (n / d) 1074 (omega only lo) (omega only hi) in
+    let q = kept 53 n d in
+    let h : Wide q = (kept-ge 53 n d omega (omega only k), kept-le 53 n d) in
+    let form : q ≡ closest a (2 ^ 2220) =
+        rw k (closest_same n (d * 2 ^ 1022) a (2 ^ 2220) omega omega omega) in
+    let aok : HasValue (round binary64 false a d) false (q * 2 ^ 1022) (2 ^ 1074) =
+        let u : units binary64 false q 1022 ≡ round binary64 false a d =
+            ap (units binary64 false q) (sym (ap (λ x. x - 53) k)) in
+        rw (← u) (units_val binary64 false q 1022 (omega only h.1)) in
+    (q, h, rw form (close-div a (2 ^ 2220) omega), rescale _ _ _ _ _ omega omega aok)
+
+abbrev pub RootBand : ℕ → ℕ → Type 0
+RootBand m r = ((2 * r - 1) * (2 * r - 1) ≤ m * 9671406556917033397649408) ×
+               (m * 9671406556917033397649408 ≤ (2 * r + 1) * (2 * r + 1))
+
+-- Reflect order by monotonicity of squaring. All terms are naturals.
+sq-lt : (a b : ℕ) → a * a < b * b → a < b
+sq-lt a b ab =
+    let s : (a < b) ⊎ (b ≤ a) = omega in
+    elim s [ inl lt ↦ lt | inr ge ↦ absurd (omega only (ab, mul-le-mul ge ge)) ]
+
+sq-le : (a b : ℕ) → a * a ≤ b * b → a ≤ b
+sq-le a b ab = omega only (sq-lt a (b + 1) (omega only ab))
+
+root-size : (m c : ℕ) → valid m → c * c ≤ m * 2 ^ 4519 → m * 2 ^ 4519 < (c + 1) * (c + 1) →
+    (2 ^ 2271 ≤ c) × (c < 2 ^ 2272)
+root-size m c h small big =
+    (omega only (sq-lt (2 ^ 2271) (c + 1) (omega only (h.0, big))),
+     sq-lt c (2 ^ 2272) (omega only (small, h.1)))
+
+-- root_twice encodes exact integrality in its low bit. Thus rounding
+-- it is on the same side of either binary64 midpoint as the actual root.
+root-bound : (m c r : ℕ) → Wide r → c * c ≤ m * 2 ^ 4519 → m * 2 ^ 4519 < (c + 1) * (c + 1) →
+    RoundBand (2 * c + cond (eqb (c * c) (m * 2 ^ 4519)) 0 1) (2 ^ 2220) r → RootBand m r
+root-bound m c r h small big band =
+    let a : (2 * r - 1) * 2 ^ 2218 ≤ c = grind_qf only (h.0, band.1) in
+    let b : (c + 1 ≤ (2 * r + 1) * 2 ^ 2218) ⊎
+        ((c ≤ (2 * r + 1) * 2 ^ 2218) × (c * c ≡ m * 2 ^ 4519)) =
+        grind_qf only band.0 in
+    (omega only (small, mul-le-mul a a), elim b [
+      inl before ↦ omega only (big, mul-le-mul before before)
+    | inr (upto, exact) ↦ omega only (exact, mul-le-mul upto upto)
+    ])
+
+pub rounded-root : (m : ℕ) → valid m →
+    (r : ℕ) × Wide r × RootBand m r ×
+    HasValue (round binary64 false (root_twice (m * 2 ^ 4519)) (2 ^ 2272)) false r 4503599627370496
+rounded-root m range =
+    let n = m * 2 ^ 4519 in
+    let c = root_below (size n) n in
+    let a = root_twice n in
+    let (small, big) = whole_part n in
+    let bounds = root-size m c range small big in
+    let lo : 2 ^ 2272 ≤ a = omega only bounds.0 in
+    let hi : a < 2 ^ 2273 = grind_qf only bounds.1 in
+    let (r, digits, near, value) = rnd-root a lo hi in
+    (r, digits, root-bound m c r digits small big near, value)
+
+pub actual-root : (x : Float) (m : ℕ) → valid m → HasValue x false m 8388608 →
+    (r : ℕ) × Wide r × RootBand m r × HasValue (sqrt binary64 x) false r 4503599627370496
+actual-root (inf _) _ _ h = absurd h
+actual-root (nan _ _ _) _ _ h = absurd h
+actual-root (fin _ zero e) m range h =
+    absurd (omega only (h.1, mul-pos {m = m} (omega only range.0) (down_pos e)))
+actual-root (fin true (suc n) e) _ _ h = absurd (grind_qf only h.0)
+actual-root (fin false (suc n) e) m range h =
+    let d : suc n * up e * 2 ^ 4542 / down e ≡ m * 2 ^ 4519 =
+        Nat.div-eq_of_eq-mul_left (down_pos e) (omega only h.1) in
+    rw d (rounded-root m range)
+
+-- Dividing the exact numerator 1 by the binary64 square root r/2^52.
+abbrev pub Quotient : ℕ → Float → Type 0
+Quotient r v = (g : ℕ) × Wide g × RoundBand (2 ^ 105) r g × HasValue v false g 9007199254740992
+
+round-recip : (a b r : ℕ) → Wide r → 0 < a → 0 < b → a * r ≡ 4503599627370496 * b →
+    Quotient r (round binary64 false a b)
+round-recip a b r h pa pb eq =
+    let cases : (r ≡ 4503599627370496) ⊎ (4503599627370496 < r) = omega only h.0 in
+    elim cases [
+      inl same ↦
+        let ab : a ≡ b = omega only (eq, ap (λ z. a * z) same) in
+        (9007199254740992, (omega, omega), omega only same,
+         rescale _ _ _ _ _ pb (omega only ab)
+            (round_exact binary64 false a b 1 1074 pb omega omega (omega only ab)))
+    | inr gt ↦
+        let n = a * 2 ^ 1074 in
+        let lo : 2 ^ 1073 ≤ n / b =
+            (Nat.le-div_iff_mul-le pb).1 (omega only (eq, mul-le-mul_left a h.1)) in
+        let hi : n / b < 2 ^ 1074 =
+            (Nat.div-lt_iff_lt-mul pb).1 (omega only (eq, Nat.mul-lt-mul_of_pos_left gt pa)) in
+        let k : size (n / b) ≡ 1074 = size_exact (n / b) 1073 lo hi in
+        let q = kept 53 n b in
+        let digits : Wide q = (kept-ge 53 n b omega (omega only k), kept-le 53 n b) in
+        let form : q ≡ closest (2 ^ 105) r =
+            rw k (closest_same n (b * 2 ^ 1021) (2 ^ 105) r (omega only pb) (omega only gt) (omega only eq)) in
+        let u : units binary64 false q 1021 ≡ round binary64 false a b =
+            ap (units binary64 false q) (sym (ap (λ x. x - 53) k)) in
+        (q, digits, rw form (close-div (2 ^ 105) r (omega only gt)), rw (← u)
+          (rescale _ _ _ _ _ omega omega (units_val binary64 false q 1021 (omega only digits.1))))
+    ]
+
+abbrev pub one : Float
+one = fin false 1 (nonnegative 0)
+
+pub actual-div : (x : Float) (r : ℕ) → Wide r → HasValue x false r 4503599627370496 →
+    Quotient r (div binary64 one x)
+actual-div (inf _) _ _ h = absurd h
+actual-div (nan _ _ _) _ _ h = absurd h
+actual-div (fin true _ _) _ _ h = absurd (grind_qf only h.0)
+actual-div (fin false n e) r range h =
+    let eq : (1 * up (nonnegative 0) * down e) * r ≡ 4503599627370496 * (n * up e * down (nonnegative 0)) =
+        omega only h.1 in
+    let positive : 0 < n * up e = omega only (h.1, mul-pos {m = r} (omega only range.0) (down_pos e)) in
+    let nz : eqb n 0 ≡ false = grind_qf only positive in
+    rw nz (round-recip _ _ r range (omega only (down_pos e)) (omega only positive) eq)
+
+-- This also proves the encoding used by the result contract, including 1.0.
+pub pack : (v : Float) (g : ℕ) → Wide g → HasValue v false g 9007199254740992 →
+    to_bits binary64 v ≡ 4598175219545276416 + g
+pack (inf _) _ _ h = absurd h
+pack (nan _ _ _) _ _ h = absurd h
+pack (fin s m e) g digits h =
+    let z : m * up e * 2 ^ 1074 / down e ≡ g * 2 ^ 1021 =
+        Nat.div-eq_of_eq-mul_left (down_pos e) (omega only h.1) in
+    let cases : (g < 9007199254740992) ⊎ (g ≡ 9007199254740992) = omega only digits.1 in
+    rw (z, h.0) (elim cases [
+      inl ordinary ↦
+        let k : size (g * 2 ^ 1021) ≡ 1074 = size_exact (g * 2 ^ 1021) 1073
+          (omega only digits.0) (omega only ordinary) in
+        rw k (omega only)
+    | inr exact ↦ rw exact refl
+    ])
+
+pub unforget : (v : Float) (m d : ℕ) → HasValue (canonicalize v) false m d → HasValue v false m d
+unforget (inf _) _ _ h = absurd h
+unforget (nan _ _ _) _ _ h = absurd h
+unforget (fin _ _ _) _ _ h = h
+
+forget : (v : Float) (m d : ℕ) → HasValue v false m d → HasValue (canonicalize v) false m d
+forget (inf _) _ _ h = absurd h
+forget (nan _ _ _) _ _ h = absurd h
+forget (fin _ _ _) _ _ h = h
+
+-- Rounding the reciprocal introduces at most half a step. Moving the
+-- square root to an adjacent midpoint contributes at most one further step.
+
+abbrev pub Close : ℕ → ℕ → Type 0
+Close m d = Wide d ×
+   (m * (2 * d - 3) * (2 * d - 3) ≤ 2 ^ 131) × (2 ^ 131 < m * (2 * d + 3) * (2 * d + 3))
+
+pub within-one : (m r g : ℕ) → valid m → Wide r → RootBand m r →
+    Wide g → RoundBand (2 ^ 105) r g → Close m g
+within-one m r g h digits square span divs =
+    let a = 2 * g - 3 in
+    let b = 2 * g + 3 in
+    let eq : a + 3 ≡ 2 * g = omega only span.0 in
+    let below : (2 * r + 1) * a ≤ 2 ^ 107 =
+        omega only (digits.0, span.1, divs.1, eq, ap (λ n. n * r) eq) in
+    let low : m * a * a ≤ 2 ^ 131 =
+        omega only (mul-le-mul_right (a * a) square.1, mul-le-mul below below) in
+    let eqb' : b ≡ 2 * g + 3 = omega in
+    let eqr : 2 * r - 1 + 1 ≡ 2 * r = omega only digits.0 in
+    let cases : (r ≡ 4503599627370496) ⊎ (4503599627370496 < r) = omega only digits.0 in
+    let high : 2 ^ 131 < m * b * b =
+      elim cases [
+        inl smallest ↦
+          let ge : 18014398509481985 ≤ b = omega only (rw smallest at divs, eqb') in
+          omega only (mul-le-mul h.0 (mul-le-mul ge ge))
+      | inr larger ↦
+          let above : 2 ^ 107 + 1 ≤ (2 * r - 1) * b =
+              omega only (larger, span.1, divs.0, eqb', ap (λ n. n * r) eqb', ap (λ n. n * b) eqr) in
+          omega only (mul-le-mul_right (b * b) square.0, mul-le-mul above above)
+      ] in
+    (span, low, high)
+
+abbrev pub Seed : ℕ → Float
+Seed raw = div binary64 one (sqrt binary64 (canonicalize (of_bits binary64 (widen raw))))
+
+pub estimate-bound : (raw bits : ℕ) → 1065353216 ≤ raw → raw < 1082130432 →
+    bits < 2 ^ 64 → canonicalize (of_bits binary64 bits) ≡ Seed raw →
+    (4602678819172646912 ≤ bits) × (bits ≤ 4607182418800017408) × Close (decode raw) (bits - 4598175219545276416)
+estimate-bound raw bits lo hi ub eq =
+    let m = decode raw in
+    let h = decode-valid raw lo hi in
+    let x = canonicalize (of_bits binary64 (widen raw)) in
+    let (r, s, root, computed) = actual-root x m h (forget _ _ _ (unpack raw lo hi)) in
+    let (g, digs, rounded, val) = actual-div (sqrt binary64 x) r s computed in
+    let close = within-one m r g h s root digs rounded in
+    let read : HasValue (of_bits binary64 bits) false g 9007199254740992 =
+        unforget (of_bits binary64 bits) g 9007199254740992 (rw eq val) in
+    let rep : bits ≡ 4598175219545276416 + g =
+        sym (to_bits-of_bits binary64 bits ub) ∙ pack _ _ digs read in
+    let back : bits - 4598175219545276416 ≡ g = omega only rep in
+    (omega only (digs.0, rep), omega only (digs.1, rep), rw back close)
+
+
+-- M = 2^73. A checked finite computation excludes all integer multiples
+-- of every odd midpoint square in [M - 3*2^22, M + 2^22].
+abbrev pub safe : ℕ → Bool
+safe i =
+    let z = 16777215 + 2 * i in
+    ltb 16777216 (9444732965739294621696 % (z * z))
+
+pub scan : ℕ → ℕ → Bool
+scan zero i = safe i
+scan (suc n) i = scan n (2 * i) && scan n (2 * i + 1)
+
+pub scan-at : (n i j : ℕ) → scan n i ≡ true →
+    i * 2 ^ n ≤ j → j < (i + 1) * 2 ^ n → safe j ≡ true
+unfolding scan
+scan-at zero i j h lo hi = rw (show i j lo hi) at h
+  where
+    show : (i j : ℕ) → i * 2 ^ 0 ≤ j → j < (i + 1) * 2 ^ 0 → i ≡ j
+    show a b small large = omega only (small, large)
+scan-at (suc n) i j h lo hi =
+    let p = pow-suc 2 n in
+    let both = (and-eq-true_iff (scan n (2 * i)) (scan n (2 * i + 1))).0 h in
+    let split : (j < (2 * i + 1) * 2 ^ n) ⊎ ((2 * i + 1) * 2 ^ n ≤ j) = omega in
+    elim split [
+      inl left ↦ scan-at n (2 * i) j both.0 (omega only (rw p at lo)) left
+    | inr right ↦ scan-at n (2 * i + 1) j both.1 right (omega only (rw p at hi))
+    ]
+
+pub all-midpoints : scan 23 0 ≡ true
+unfolding scan
+all-midpoints = refl
+
+pub margin : (j : ℕ) → j ≤ 8388609 → safe j ≡ true
+margin j h =
+    let cases : (j < 8388608) ⊎ (j ≡ 8388608) ⊎ (j ≡ 8388609) = omega only h in
+    elim cases [
+      inl low ↦ scan-at 23 0 j all-midpoints (omega only) low
+    | inr high ↦ elim high [ inl eq ↦ rw eq refl | inr eq ↦ rw eq refl ]
+    ]
+
+pub separated : (m y : ℕ) → 8388608 ≤ y → y ≤ 16777217 →
+    m * (2 * y - 1) * (2 * y - 1) ≤ 2 ^ 73 + 4194304 →
+    m * (2 * y - 1) * (2 * y - 1) + 12582912 < 2 ^ 73
+separated m y lo hi h =
+    let i = y - 8388608 in
+    let z = 2 * y - 1 in
+    let a : ℕ = 9444732965739294621696 in
+    let sq = z * z in
+    let zz : 16777215 + 2 * i ≡ z = omega only lo in
+    let safe' : 16777216 < a % sq =
+        grind_qf only (rw zz at (margin i (omega only hi))) in
+    let positive : 0 < z = omega only lo in
+    let bound : m ≤ a / sq = (Nat.le-div_iff_mul-le (mul-pos positive positive)).1 (omega only h) in
+    omega only (mul-le-mul_right sq bound, Nat.div-add-mod a sq, safe')
+
+-- Round the wide reciprocal with ties *down* to bias the two exclusion
+-- windows. Name the algorithmic rounding separately from the target rule.
+abbrev pub lower-tie : ℕ → ℕ
+lower-tie d = (d + 268435455) / 536870912
+
+pub wide-exact : (m d : ℕ) → valid m → Close m d → bracket m (lower-tie d)
+wide-exact m d range h =
+    let g = lower-tie d in
+    let a = 2 * d - 3 in
+    let lo : 8388608 ≤ g = omega only h.0.0 in
+    let hi : g ≤ 16777216 = omega only h.0.1 in
+    let l : (2 * g - 1) * 536870912 ≤ a + 1 = omega only h.0.0 in
+    let r : 2 * d ≤ (2 * (g + 1) - 1) * 536870912 = omega only in
+    let mmax : m ≤ 33554431 = omega only range.1 in
+    let aminus : 2 * a + 1 ≤ 2 ^ 55 = omega only h.0.1 in
+    let aplus : 12 * d + 9 ≤ 12 * 2 ^ 53 + 9 = omega only h.0.1 in
+    let left : m * (2 * g - 1) * (2 * g - 1) ≤ 2 ^ 73 + 4194304 =
+        omega only (scale-sq m _ _ l, h.1, mul-le-mul mmax aminus) in
+    let right : 2 ^ 73 < m * (2 * (g + 1) - 1) * (2 * (g + 1) - 1) + 12582912 =
+        omega only (scale-sq m _ _ r, h.2, mul-le-mul mmax aplus) in
+    let upper = separated m (g + 1) (omega only lo) (omega only hi) in
+    (lo, hi, grind_qf only (separated m g lo (omega only hi) left), grind_qf only (upper, right))

@@ -1,0 +1,56 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.life_core.specs use tick-at, empty, put, finish, self, advance, two, cell-of-columns
+from Rattle.life_core.crate.needs use evolve-loop-count-preserved-goal, evolve-returns-goal
+from RattleGenerated.Prelude use inl, inr, ◌≡◌, ◌+◌
+from Rattle.life_core.crate.needs use row-loop-x-preserved-goal
+from Rattle.life_core.specs use cell, tick, view, before, column
+from RattleGenerated.Prelude use ◌*◌, ◌%◌
+from std.Path use ap, ◌∙◌, sym
+from native.List use length-set
+pub ruleset default_tactic = (auto, with_elements, tick-at, empty, put, finish, self, advance, two, cell-of-columns)
+
+pub evolve-loop-count-preserved {𝓁} : evolve-loop-count-preserved-goal {𝓁}
+evolve-loop-count-preserved known =
+    let inv = known.loop-count.invariant in
+    (omega only (known.count.is, known.loop-count-test.is), inv.1, known.step.ensures.value.0,
+     rw known.count.is (two _ _ _ _ _ inv.3 known.step.ensures.value known.step-2.ensures.value))
+
+pub evolve-returns {𝓁} : evolve-returns-goal {𝓁}
+evolve-returns known legal =
+    let inv = known.loop-count.invariant in
+    rw known.end-dst (elim known.if-count-t.branch [
+      inl way ↦
+        let odd : known.args.t ≡ known.loop-count.count + 1 =
+            omega only (known.loop-count-test.is, way.if-count-t.is) in
+        rw (way.dst-is, way.copy_from_slice-then-count-t.ensures.value, odd)
+           (advance _ _ _ _ inv.3 way.step-then-count-t.ensures.value)
+    | inr way ↦
+        let even : known.args.t ≡ known.loop-count.count = omega only (inv.0, way.if-count-t.is) in
+        rw (way.dst-is, even) inv.3
+    ])
+
+pub row-loop-x-preserved {𝓁} : row-loop-x-preserved-goal {𝓁}
+row-loop-x-preserved known =
+    let x = known.loop-x.x in
+    let y = known.args.y in
+    let i = y * 256 + x in
+    let v = view known.args.src.now in
+    let cur = known.loop-x.invariant in
+    let small = known.loop-x-test.is in
+    let row-ok = known.requires.2 in
+    let m = cur.4 small in
+    let r = known.column-right.ensures.value in
+    let exact : known.rule-c.result ≡ cell (tick v i) =
+        known.rule-c.ensures.value ∙ rw (cur.3, m, r) (ap cell (cell-of-columns v y x row-ok small)) in
+    let prev : x ≡ before known.x.result = omega only (known.x.is, small) in
+    let idx : y * 256 + known.x.result ≡ i + 1 = omega only known.x.is in
+    (omega only (known.x.is, small),
+     length-set _ _ _ ∙ cur.1,
+     rw idx (put known.loop-x.dst (tick v) i known.rule-c.result
+        (omega only (cur.1, row-ok, small)) cur.2 exact),
+     m ∙ ap (column v y) prev,
+     λ future.
+        let next-col : (x + 1) % 256 ≡ known.x.result = omega only (known.x.is, future) in
+        r ∙ ap (column v y) next-col)

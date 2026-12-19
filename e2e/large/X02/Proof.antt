@@ -1,0 +1,42 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.life_core.specs use empty, put, self, nobody, write-word, byte-closed, into-words, from-words, outside
+from Rattle.life_core.specs use fresh, add-bit, filled, bit-read, all-bits, p-start, p-more, p-two, p-end
+from Rattle.life_core.crate.needs use pack-loop-j-preserved-goal, sweep-loop-j-preserved-goal, evolve-returns-goal
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, ◌<◌, inl, inr
+from std.Path use ◌∙◌
+from native.List use length-set
+from Rattle.life_core.specs use tick, view, pv
+pub ruleset default_tactic = (auto, with_elements, empty, put, self, nobody, write-word, byte-closed, into-words, from-words, outside, fresh, add-bit, filled, bit-read, all-bits, p-start, p-more, p-two, p-end)
+
+pub pack-loop-j-preserved {𝓁} : pack-loop-j-preserved-goal {𝓁}
+pack-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let lt = known.loop-j-test.is in
+    (omega only (known.j.is, lt), length-set _ _ _ ∙ inv.1,
+     rw known.j.is (write-word known.loop-j.dst (view known.args.src.now) known.loop-j.j known.make_word-dst.result
+         (omega only (lt, inv.1)) inv.2 known.make_word-dst.ensures.value))
+
+pub sweep-loop-j-preserved {𝓁} : sweep-loop-j-preserved-goal {𝓁}
+sweep-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let lt = known.loop-j-test.is in
+    (omega only (known.j.is, lt), length-set _ _ _ ∙ inv.1,
+     rw known.j.is (write-word known.loop-j.dst (tick (pv known.args.src.now)) known.loop-j.j known.calculate-dst.result
+         (omega only (lt, inv.1)) inv.2 known.calculate-dst.ensures.value))
+
+pub evolve-returns {𝓁} : evolve-returns-goal {𝓁}
+evolve-returns known legal =
+    let inv = known.loop-count.invariant in
+    let gt : 0 < known.args.t = grind_qf only known.if-t-eq0.is in
+    rw known.end-dst (elim known.if-count-t.branch [
+      inl way ↦
+        let odd : known.args.t ≡ known.loop-count.count + 1 =
+            omega only (known.loop-count-test.is, way.if-count-t.is) in
+        let last = p-more known.args.src.now _ _ known.loop-count.count inv.3 way.sweep-then-count-t.ensures.value in
+        rw way.dst-is (p-end _ _ _ _ gt (rw odd last) way.unpack.ensures.value)
+    | inr way ↦
+        let even : known.args.t ≡ known.loop-count.count = omega only (inv.0, way.if-count-t.is) in
+        rw way.dst-is (p-end _ _ _ _ gt (rw even inv.3) way.unpack-else-count-t.ensures.value)
+    ])

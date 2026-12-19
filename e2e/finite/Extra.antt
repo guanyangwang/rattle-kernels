@@ -1,0 +1,142 @@
+-- A dyadic equality between the actual input and the reduced mantissa.
+abbrev pub reduced : ℕ → ℕ → ℕ → Type 0
+reduced x a q = (1065353216 ≤ a) × (a < 1082130432) × (62 ≤ q) × (q ≤ 200) ×
+    (count149 x * 2 ^ q * 2 ^ q ≡ decode a * 2 ^ 376)
+
+-- Inside one binade, include its upper endpoint.
+linear-unit : (q y : ℕ) → 8388608 ≤ y → y ≤ 16777216 →
+    count149 (8388608 * q + y) ≡ y * 2 ^ q
+linear-unit q y low high =
+    let a = 8388608 * q + y in
+    let flag : ltb a 8388608 ≡ false = grind_qf in
+    let part : (y < 16777216) ⊎ (y ≡ 16777216) = omega in
+    elim part [
+        inl lt ↦
+            let digit : a / 8388608 ≡ q + 1 = omega in
+            let bias : q + 1 - 1 ≡ q = omega in
+            let mant : 8388608 + a - (q + 1) * 8388608 ≡ y = omega in
+            rw (flag, digit, mant, bias) refl
+      | inr eq ↦
+            let digit : a / 8388608 ≡ q + 2 = omega in
+            let bias : q + 2 - 1 ≡ suc q = omega in
+            let mant : 8388608 + a - (q + 2) * 8388608 ≡ 8388608 = omega in
+            rw (flag, digit, mant, bias, pow-suc 2 q, eq) (omega only)
+    ]
+
+-- At an exact power of two the preceding float has a smaller spacing.
+lower-test : (x q y m : ℕ) → valid m → 62 ≤ q → count149 x * 2 ^ q * 2 ^ q ≡ m * 2 ^ 376 →
+    nearest m y → test_square x (8388608 * q + y - 1) < 2 ^ 449
+lower-test x q y m v pos eq h =
+    let a = 8388608 * q + y in
+    let succ : a - 1 + 1 ≡ a = omega h.0 in
+    let mid = linear-unit q y h.0 h.1 in
+    let split : (8388608 < y) ⊎ (y ≡ 8388608) = omega h.0 in
+    elim split [
+        inl more ↦
+            let off : a - 1 ≡ 8388608 * q + (y - 1) = omega in
+            let prev : count149 (a - 1) ≡ (y - 1) * 2 ^ q =
+                rw off (linear-unit q (y - 1) omega (omega h.1)) in
+            let delta : y - 1 + y ≡ 2 * y - 1 = omega in
+            let s : count149 (a - 1) + count149 a ≡ (2 * y - 1) * 2 ^ q =
+                omega only (prev, mid, ap (λ t. t * 2 ^ q) delta) in
+            rw (succ, s) (omega only (ap (λ t. t * (2 * y - 1) * (2 * y - 1)) eq, h.2))
+      | inr edge ↦
+            let behind : a - 1 ≡ 8388608 * (q - 1) + 16777215 = omega in
+            let prev : count149 (a - 1) ≡ 16777215 * 2 ^ (q - 1) =
+                rw behind (linear-unit (q - 1) 16777215 omega omega) in
+            let back : q ≡ suc (q - 1) = omega in
+            let adj : 2 ^ q ≡ 2 ^ (q - 1) * 2 = ap (λ n. 2 ^ n) back ∙ pow-suc 2 (q - 1) in
+            let s : 2 * (count149 (a - 1) + count149 a) ≡ 33554431 * 2 ^ q =
+                omega only (prev, mid, ap (λ t. t * 2 ^ q) edge, adj) in
+            rw succ (omega only (ap (λ t. count149 x * t * t) s, eq, v.1))
+    ]
+
+upper-test : (x q y m : ℕ) → count149 x * 2 ^ q * 2 ^ q ≡ m * 2 ^ 376 →
+    nearest m y → 2 ^ 449 < test_square x (8388608 * q + y)
+upper-test x q y m eq h =
+    let a = 8388608 * q + y in
+    let mid = linear-unit q y h.0 h.1 in
+    let split : (y < 16777216) ⊎ (y ≡ 16777216) = omega h.1 in
+    elim split [
+        inl less ↦
+            let after : a + 1 ≡ 8388608 * q + (y + 1) = omega in
+            let next : count149 (a + 1) ≡ (y + 1) * 2 ^ q =
+                rw after (linear-unit q (y + 1) (omega h.0) omega) in
+            let s : count149 a + count149 (a + 1) ≡ (2 * y + 1) * 2 ^ q = omega only (mid, next) in
+            rw s (omega only (ap (λ t. t * (2 * y + 1) * (2 * y + 1)) eq, h.3))
+      | inr edge ↦
+            let after : a + 1 ≡ 8388608 * suc q + 8388609 = omega in
+            let next : count149 (a + 1) ≡ 8388609 * 2 ^ suc q =
+                rw after (linear-unit (suc q) 8388609 omega omega) in
+            let s : count149 a + count149 (a + 1) ≡ 33554434 * 2 ^ q =
+                omega only (mid, ap (λ t. t * 2 ^ q) edge, next, pow-suc 2 q) in
+            rw s (omega only (eq, rw edge at h.3))
+    ]
+
+pub finish-full : (x a q v : ℕ) → 0 < x → x < 2139095040 →
+    reduced x a q → answer a v → finite_answer x (8388608 * q + (v - 1048576000))
+finish-full x a q v xl xh h ans =
+    let y = v - 1048576000 in
+    let good = (ans.2 h.0 h.1).2 in
+    let m = decode a in
+    (λ bad. absurd omega, λ bad. absurd omega, λ _ _.
+        (omega good.0, omega (good.1, h.3),
+         lower-test x q y m (decode-valid a h.0 h.1) h.2 h.4 good,
+         upper-test x q y m h.4 good))
+
+-- Normal numbers can be reduced by reading a single exponent bit.
+pub normal-reduce : (x e : ℕ) → 8388608 ≤ x → x < 2139095040 → e ≡ x / 8388608 →
+    reduced x ((128 - e % 2) * 8388608 + x % 8388608) (189 - (e + 1) / 2)
+normal-reduce x e xl xh read =
+    let q = 189 - (e + 1) / 2 in
+    let a = (128 - e % 2) * 8388608 + x % 8388608 in
+    let p = 8388608 + x - x / 8388608 * 8388608 in
+    let m : count149 x ≡ p * 2 ^ (e - 1) = grind_qf in
+    let pow : 2 ^ (e - 1) * 2 ^ q * 2 ^ q ≡ 2 ^ (e - 1 + q + q) =
+        rw (Nat.pow-add 2 (e - 1 + q) q, Nat.pow-add 2 (e - 1) q) refl in
+    let byexp : count149 x * 2 ^ q * 2 ^ q ≡ p * 2 ^ (e - 1 + q + q) =
+        omega only (ap (λ t. t * 2 ^ q * 2 ^ q) m, ap (λ t. p * t) pow) in
+    let parity : (e % 2 ≡ 0) ⊎ (e % 2 ≡ 1) = omega in
+    (omega, omega, omega, omega, elim parity [
+        inl even ↦
+            let red : decode a ≡ 2 * p = grind_qf in
+            let n : e - 1 + q + q ≡ 377 = omega in
+            omega only (red, rw n at byexp)
+      | inr odd ↦
+            let red : decode a ≡ p = grind_qf in
+            let n : e - 1 + q + q ≡ 376 = omega in
+            omega only (red, rw n at byexp)
+    ])
+
+-- A subnormal significand is multiplied by four until it is in [2^23,2^25).
+abbrev pub shifting : ℕ → ℕ → ℕ → Type 0
+shifting x m q = (0 < x) × (x < 8388608) × (0 < m) × (m < 33554432) ×
+    (188 ≤ q) × (count149 x * 2 ^ q * 2 ^ q ≡ m * 2 ^ 376) × (m < 8388608 → q < 200) ×
+    (q ≤ 200) × (8388608 ≤ m → m % 2 ≡ 0)
+
+pub first-shift : (x : ℕ) → 0 < x → x < 8388608 → shifting x x 188
+first-shift x lo hi =
+    let eq : count149 x ≡ x = grind_qf in
+    (lo, hi, lo, omega, omega, omega, λ _. omega, omega, λ impossible. omega)
+
+pub more-shift : (x m q : ℕ) → shifting x m q → m < 8388608 → shifting x (m * 4) (q + 1)
+more-shift x m q old low =
+    let succ : 2 ^ (q + 1) ≡ 2 ^ q * 2 = Nat.pow-add 2 q 1 in
+    let small = old.6 low in
+    let eq : count149 x * 2 ^ (q + 1) * 2 ^ (q + 1) ≡ m * 4 * 2 ^ 376 =
+        rw succ (omega only old.5) in
+    let limit : m * 4 < 8388608 → q + 1 < 200 = λ less.
+        let parts : (q + 1 ≡ 200) ⊎ (q + 1 < 200) = omega in
+        elim parts [
+          inl edge ↦
+            let val : count149 x ≡ x = grind_qf only old.1 in
+            absurd (omega only (less, old.0, val, rw edge at eq))
+        | inr done ↦ done ] in
+    (old.0, old.1, omega old.2, omega, omega old.4, eq, limit, omega, λ _. omega)
+
+pub sub-reduce : (x m q : ℕ) → shifting x m q → 8388608 ≤ m →
+    reduced x (cond (ltb m 16777216) (1056964608 + m) (1065353216 + m / 2)) q
+sub-reduce x m q h done =
+    let a = cond (ltb m 16777216) (1056964608 + m) (1065353216 + m / 2) in
+    let eq : decode a ≡ m = grind_qf only (done, h.3, h.8 done) in
+    (grind_qf, grind_qf h.3, omega h.4, h.7, rw eq h.5)

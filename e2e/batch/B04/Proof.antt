@@ -1,0 +1,237 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Numbers.Simd use lanes
+from Rattle.rsqrt_core.specs use initial, bounded, decode-valid, encoded, gap, estimate-bound, Seed, wrap-pair
+from Rattle.rsqrt_core.crate.needs use estimate-overflow_sub-result-goal, estimate-returns-goal
+from std.Path use refl, ◌≡◌, ◌∙◌
+from RattleIeee.Float use binary32, canonicalize
+from RattleIeee.Bits use of_bits
+from Rattle.rsqrt_core.specs use empty, extend, justified-bits, plain-seed, GoodSeed
+from native.List use length-set, get_elem?-eq-get_or
+from std.Path use sym
+from Rattle.rsqrt_core.crate.needs use rsqrt_batch-loop-i-preserved-goal, rsqrt_batch-loop-src-preserved-goal
+from Rattle.rsqrt_core.specs use correct
+from Prim.Native.Nat use ℕ, ◌-◌, ◌+◌, ◌<◌, ◌≤◌
+from std.List use List, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from native.List use length, take, drop, get_or-append, get_or-append_right, get_or-take, get_or-drop, length-take_of_le
+from Rattle.rsqrt_core.crate.needs use estimate8-returns-goal
+from Rattle.rsqrt_core.specs use number, one, root-div, justified
+from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with
+from RattleIeee.Arithmetic use sqrt, div
+from native.List use get_or-map_of_lt, get_or-replicate, get_or
+from std.Path use ap
+from Rattle.rsqrt_core.crate.needs use guesses-finish-requires-goal
+from Rattle.rsqrt_core.crate.needs use guesses-finish-2-requires-goal
+from Rattle.rsqrt_core.crate.needs use guesses-finish-3-requires-goal
+from Rattle.rsqrt_core.crate.needs use guesses-finish-4-requires-goal
+from Rattle.rsqrt_core.crate.needs use guesses-finish-5-requires-goal
+from Rattle.rsqrt_core.crate.needs use guesses-finish-6-requires-goal
+from Rattle.rsqrt_core.crate.needs use guesses-finish-7-requires-goal
+from Rattle.rsqrt_core.crate.needs use guesses-finish-8-requires-goal
+from Rattle.rsqrt_core.crate.needs use vector-returns-goal
+from Rattle.rsqrt_core.specs use item, vector-law, simd-answer
+from Rattle.core.specs.Numbers.Simd use zip_with, unsigned, select_lanes
+from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-select_lanes
+from native.List use length-zip_with
+from native.Bool use ltb
+from std.Bool use false
+from std.List use map
+from Prim.Native.Nat use ◌%◌, ◌^◌
+pub ruleset default_tactic = (auto, lanes, with_elements, empty, extend, justified-bits, initial, bounded, decode-valid, encoded, gap, wrap-pair)
+
+pub estimate-overflow_sub-result {𝓁} : estimate-overflow_sub-result-goal {𝓁}
+estimate-overflow_sub-result known =
+    let ok : GoodSeed known.args.raw known.to_bits-bits.result =
+        rw (known.to_bits-bits.ensures.value, known.reciprocal.is)
+           (plain-seed known.args.raw known.sqrt.result known.requires.0 known.requires.1
+              (rw known.from_bits-x.ensures.value at known.sqrt.ensures.value)) in
+    omega only ok.0
+
+pub estimate-returns {𝓁} : estimate-returns-goal {𝓁}
+estimate-returns known =
+    let ok : GoodSeed known.args.raw known.to_bits-bits.result =
+        rw (known.to_bits-bits.ensures.value, known.reciprocal.is)
+           (plain-seed known.args.raw known.sqrt.result known.requires.0 known.requires.1
+              (rw known.from_bits-x.ensures.value at known.sqrt.ensures.value)) in
+    ok.2
+
+pub rsqrt_batch-loop-i-preserved {𝓁} : rsqrt_batch-loop-i-preserved-goal {𝓁}
+rsqrt_batch-loop-i-preserved known =
+    let old = known.loop-i in
+    let inv = old.invariant in
+    let lt = rw known.len-4.ensures.value at known.loop-i-test.is in
+    let src = known.args.src.now in
+    (omega only (known.i.is, lt), length-set _ _ _ ∙ inv.1,
+     rw known.i.is (extend src old.dst old.i known.element-src.value known.rsqrt_bits-dst.result
+        (omega only (inv.1, lt)) inv.2 (grind_qf only (known.element-src.is, get_elem?-eq-get_or src 0 lt))
+        known.rsqrt_bits-dst.ensures.value))
+
+copy-eight : (src dst chunk rest : List ℕ) (i : ℕ) →
+    i ≤ length dst → length chunk ≡ 8 → correct src dst i → correct (take 8 (drop i src)) chunk 8 →
+    correct src (take i dst ++ (chunk ++ rest)) (i + 8)
+copy-eight src dst chunk rest i size width earlier current j below =
+    let len = length-take_of_le i dst size in
+    let cases : (j < i) ⊎ (i ≤ j) = omega in
+    elim cases [
+      inl before ↦
+        rw (get_or-append (take i dst) _ 0 j (omega only (before, len)), get_or-take i dst j 0 before)
+           (earlier j before)
+    | inr reached ↦
+        let k = j - length (take i dst) in
+        let index : i + k ≡ j = omega only (len, reached) in
+        let kl : k < 8 = omega only (len, reached, below) in
+        rw (get_or-append_right (take i dst) (chunk ++ rest) 0 j (omega only (reached, len)),
+            get_or-append chunk rest 0 k (omega only (kl, width)))
+           (rw (get_or-take 8 (drop i src) k 0 kl, get_or-drop i src k 0, index) at (current k kl))
+    ]
+
+pub rsqrt_batch-loop-src-preserved {𝓁} : rsqrt_batch-loop-src-preserved-goal {𝓁}
+rsqrt_batch-loop-src-preserved known =
+    let inv = known.loop-src.invariant in
+    let lt = rw known.len-3.ensures.value at known.loop-src-test.is in
+    (omega only (known.i.is, lt), known.borrow-index.length ∙ inv.1,
+     rw (known.i.is, known.index-2.ensures.value.1, known.end-value, known.copy_to_slice.ensures.value)
+       (copy-eight known.args.src.now known.loop-src.dst known.block-ys.result _ known.loop-src.i
+          (omega only (inv.1, lt)) known.block-ys.range-length inv.2
+          (rw (known.from_slice-xs.ensures.value, known.index.ensures.value) at known.block-ys.ensures.value)))
+
+pub estimate8-returns {𝓁} : estimate8-returns-goal {𝓁}
+estimate8-returns known k small =
+    let x = known.args.x in
+    let r = known.sqrt-roots.result in
+    let y = known.div.result in
+    let c = known.splat.result in
+    let xk : k < length x = omega only (known.ranges.x-length, small) in
+    let rk : k < length r = omega only (known.sqrt-roots.range-length, small) in
+    let root : canonicalize (number r k) ≡ sqrt binary32 (number x k) =
+        sym (get_or-map_of_lt r one one k canonicalize rk)
+        ∙ ap (λ a. get_or a k one) known.sqrt-roots.ensures.value
+        ∙ get_or-map_of_lt x one one k (sqrt binary32) xk in
+    let exact : number c k ≡ one = rw known.splat.ensures.value (get_or-replicate one one 8 small) in
+    let quotient : canonicalize (number y k) ≡ div binary32 one (number r k) =
+        sym (get_or-map_of_lt y one one k canonicalize (omega only (known.div.range-length, small)))
+        ∙ ap (λ a. get_or a k one) known.div.ensures.value
+        ∙ get_or-zip_with (div binary32) c r k one one one (omega only (known.splat.range-length, small)) rk
+        ∙ ap (λ a. div binary32 a (number r k)) exact in
+    root-div (number x k) (number r k) (number y k) root quotient
+
+pub guesses-finish-requires {𝓁} : guesses-finish-requires-goal {𝓁}
+guesses-finish-requires known =
+    let picked : known.element-r.value ≡ number known.estimate8.result 0 =
+        grind_qf only (known.element-r.is, known.to_array-r.ensures.value,
+          get_elem?-eq-get_or known.estimate8.result one {n = 0} (omega only known.estimate8.range-length)) in
+    let ok = known.estimate8.ensures.value 0 omega in
+    rw picked (rw (known.from_array-x.ensures.value, known.from_bits.ensures.value) at ok)
+
+pub guesses-finish-2-requires {𝓁} : guesses-finish-2-requires-goal {𝓁}
+guesses-finish-2-requires known =
+    let picked : known.element-r-2.value ≡ number known.estimate8.result 1 =
+        grind_qf only (known.element-r-2.is, known.to_array-r.ensures.value,
+          get_elem?-eq-get_or known.estimate8.result one {n = 1} (omega only known.estimate8.range-length)) in
+    let ok = known.estimate8.ensures.value 1 omega in
+    rw picked (rw (known.from_array-x.ensures.value, known.from_bits-2.ensures.value) at ok)
+
+pub guesses-finish-3-requires {𝓁} : guesses-finish-3-requires-goal {𝓁}
+guesses-finish-3-requires known =
+    let picked : known.element-r-3.value ≡ number known.estimate8.result 2 =
+        grind_qf only (known.element-r-3.is, known.to_array-r.ensures.value,
+          get_elem?-eq-get_or known.estimate8.result one {n = 2} (omega only known.estimate8.range-length)) in
+    let ok = known.estimate8.ensures.value 2 omega in
+    rw picked (rw (known.from_array-x.ensures.value, known.from_bits-3.ensures.value) at ok)
+
+pub guesses-finish-4-requires {𝓁} : guesses-finish-4-requires-goal {𝓁}
+guesses-finish-4-requires known =
+    let picked : known.element-r-4.value ≡ number known.estimate8.result 3 =
+        grind_qf only (known.element-r-4.is, known.to_array-r.ensures.value,
+          get_elem?-eq-get_or known.estimate8.result one {n = 3} (omega only known.estimate8.range-length)) in
+    let ok = known.estimate8.ensures.value 3 omega in
+    rw picked (rw (known.from_array-x.ensures.value, known.from_bits-4.ensures.value) at ok)
+
+pub guesses-finish-5-requires {𝓁} : guesses-finish-5-requires-goal {𝓁}
+guesses-finish-5-requires known =
+    let picked : known.element-r-5.value ≡ number known.estimate8.result 4 =
+        grind_qf only (known.element-r-5.is, known.to_array-r.ensures.value,
+          get_elem?-eq-get_or known.estimate8.result one {n = 4} (omega only known.estimate8.range-length)) in
+    let ok = known.estimate8.ensures.value 4 omega in
+    rw picked (rw (known.from_array-x.ensures.value, known.from_bits-5.ensures.value) at ok)
+
+pub guesses-finish-6-requires {𝓁} : guesses-finish-6-requires-goal {𝓁}
+guesses-finish-6-requires known =
+    let picked : known.element-r-6.value ≡ number known.estimate8.result 5 =
+        grind_qf only (known.element-r-6.is, known.to_array-r.ensures.value,
+          get_elem?-eq-get_or known.estimate8.result one {n = 5} (omega only known.estimate8.range-length)) in
+    let ok = known.estimate8.ensures.value 5 omega in
+    rw picked (rw (known.from_array-x.ensures.value, known.from_bits-6.ensures.value) at ok)
+
+pub guesses-finish-7-requires {𝓁} : guesses-finish-7-requires-goal {𝓁}
+guesses-finish-7-requires known =
+    let picked : known.element-r-7.value ≡ number known.estimate8.result 6 =
+        grind_qf only (known.element-r-7.is, known.to_array-r.ensures.value,
+          get_elem?-eq-get_or known.estimate8.result one {n = 6} (omega only known.estimate8.range-length)) in
+    let ok = known.estimate8.ensures.value 6 omega in
+    rw picked (rw (known.from_array-x.ensures.value, known.from_bits-7.ensures.value) at ok)
+
+pub guesses-finish-8-requires {𝓁} : guesses-finish-8-requires-goal {𝓁}
+guesses-finish-8-requires known =
+    let picked : known.element-r-8.value ≡ number known.estimate8.result 7 =
+        grind_qf only (known.element-r-8.is, known.to_array-r.ensures.value,
+          get_elem?-eq-get_or known.estimate8.result one {n = 7} (omega only known.estimate8.range-length)) in
+    let ok = known.estimate8.ensures.value 7 omega in
+    rw picked (rw (known.from_array-x.ensures.value, known.from_bits-8.ensures.value) at ok)
+
+zip8 : (op : ℕ → ℕ → ℕ) (a b c : List ℕ) (i : ℕ) →
+    length a ≡ 8 → length b ≡ 8 → i < 8 → c ≡ zip_with op a b →
+    item c i ≡ op (item a i) (item b i)
+zip8 op a b c i aa bb lt eq =
+    rw eq (get_or-zip_with op a b i 0 0 0 (omega only (aa,lt)) (omega only (bb,lt)))
+
+pub vector-returns {𝓁} : vector-returns-goal {𝓁}
+vector-returns known k small =
+    let z0 : item known.splat.result k ≡ 1056964608 = rw known.splat.ensures.value (get_or-replicate 1056964608 0 8 small) in
+    let z1 = zip8 (unsigned 32).sub known.args.xs known.splat.result known.sub-lo.result k known.ranges.xs-length known.splat.range-length small known.sub-lo.ensures.value in
+    let z2 : item known.splat-2.result k ≡ 1073741824 = rw known.splat-2.ensures.value (get_or-replicate 1073741824 0 8 small) in
+    let z3 = zip8 (unsigned 32).saturating_sub known.args.xs known.splat-2.result known.saturating_sub-hi.result k known.ranges.xs-length known.splat-2.range-length small known.saturating_sub-hi.ensures.value in
+    let z4 = zip8 (unsigned 32).add known.sub-lo.result known.saturating_sub-hi.result known.add.result k known.sub-lo.range-length known.saturating_sub-hi.range-length small known.add.ensures.value in
+    let z5 : item known.cast-m.result k ≡ item known.add.result k % 2 ^ 64 = rw known.cast-m.ensures.value (get_or-map_of_lt known.add.result 0 0 k (λ x. x % 2 ^ 64) (omega only (known.add.range-length, small))) in
+    let z6 : item known.splat-3.result k ≡ 1048576000 = rw known.splat-3.ensures.value (get_or-replicate 1048576000 0 8 small) in
+    let z7 = zip8 (unsigned 32).sub known.args.bits known.splat-3.result known.sub.result k known.ranges.bits-length known.splat-3.range-length small known.sub.ensures.value in
+    let z8 : item known.cast-g.result k ≡ item known.sub.result k % 2 ^ 64 = rw known.cast-g.ensures.value (get_or-map_of_lt known.sub.result 0 0 k (λ x. x % 2 ^ 64) (omega only (known.sub.range-length, small))) in
+    let z9 = zip8 (unsigned 64).add known.cast-g.result known.cast-g.result known.add-2.result k known.cast-g.range-length known.cast-g.range-length small known.add-2.ensures.value in
+    let z10 : item known.splat-4.result k ≡ 1 = rw known.splat-4.ensures.value (get_or-replicate 1 0 8 small) in
+    let z11 = zip8 (unsigned 64).sub known.add-2.result known.splat-4.result known.sub-z.result k known.add-2.range-length known.splat-4.range-length small known.sub-z.ensures.value in
+    let z12 = zip8 (unsigned 64).mul known.cast-m.result known.sub-z.result known.mul.result k known.cast-m.range-length known.sub-z.range-length small known.mul.ensures.value in
+    let z13 = zip8 (unsigned 64).mul known.mul.result known.sub-z.result known.mul-p.result k known.mul.range-length known.sub-z.range-length small known.mul-p.ensures.value in
+    let z14 = zip8 (unsigned 64).mul known.cast-m.result known.cast-g.result known.mul-2.result k known.cast-m.range-length known.cast-g.range-length small known.mul-2.ensures.value in
+    let z15 : item known.splat-5.result k ≡ 3 = rw known.splat-5.ensures.value (get_or-replicate 3 0 8 small) in
+    let z16 = zip8 (unsigned 64).shl known.mul-2.result known.splat-5.result known.shl.result k known.mul-2.range-length known.splat-5.range-length small known.shl.ensures.value in
+    let z17 = zip8 (unsigned 64).add known.mul-p.result known.shl.result known.add-q.result k known.mul-p.range-length known.shl.range-length small known.add-q.ensures.value in
+    let z18 : item known.splat-6.result k ≡ 63 = rw known.splat-6.ensures.value (get_or-replicate 63 0 8 small) in
+    let z19 = zip8 (unsigned 64).shr known.mul-p.result known.splat-6.result known.shr.result k known.mul-p.range-length known.splat-6.range-length small known.shr.ensures.value in
+    let z20 : item known.cast-first.result k ≡ item known.shr.result k % 2 ^ 32 = rw known.cast-first.ensures.value (get_or-map_of_lt known.shr.result 0 0 k (λ x. x % 2 ^ 32) (omega only (known.shr.range-length, small))) in
+    let z21 : item known.splat-7.result k ≡ 63 = rw known.splat-7.ensures.value (get_or-replicate 63 0 8 small) in
+    let z22 = zip8 (unsigned 64).shr known.add-q.result known.splat-7.result known.shr-2.result k known.add-q.range-length known.splat-7.range-length small known.shr-2.ensures.value in
+    let z23 : item known.cast-next.result k ≡ item known.shr-2.result k % 2 ^ 32 = rw known.cast-next.ensures.value (get_or-map_of_lt known.shr-2.result 0 0 k (λ x. x % 2 ^ 32) (omega only (known.shr-2.range-length, small))) in
+    let z24 : item known.splat-8.result k ≡ 1 = rw known.splat-8.ensures.value (get_or-replicate 1 0 8 small) in
+    let z25 = zip8 (unsigned 32).sub known.args.bits known.splat-8.result known.sub-2.result k known.ranges.bits-length known.splat-8.range-length small known.sub-2.ensures.value in
+    let z26 = zip8 (unsigned 32).add known.sub-2.result known.cast-first.result known.add-3.result k known.sub-2.range-length known.cast-first.range-length small known.add-3.ensures.value in
+    let z27 = zip8 (unsigned 32).add known.add-3.result known.cast-next.result known.add-y.result k known.add-3.range-length known.cast-next.range-length small known.add-y.ensures.value in
+    let z28 : item known.splat-9.result k ≡ 1065353216 = rw known.splat-9.ensures.value (get_or-replicate 1065353216 0 8 small) in
+    let z29 = zip8 (unsigned 32).sub known.args.xs known.splat-9.result known.sub-offset.result k known.ranges.xs-length known.splat-9.range-length small known.sub-offset.ensures.value in
+    let z30 : item known.splat-10.result k ≡ 16777216 = rw known.splat-10.ensures.value (get_or-replicate 16777216 0 8 small) in
+    let z31 : item known.splat-11.result k ≡ 0 = rw known.splat-11.ensures.value (get_or-replicate 0 0 8 small) in
+    let ofs = known.sub-offset.result in
+    let limit = known.splat-10.result in
+    let mask = zip_with ltb ofs limit in
+    let lt : k < length ofs = omega only (known.sub-offset.range-length, small) in
+    let rt : k < length limit = omega only (known.splat-10.range-length, small) in
+    let chosen : item known.select.result k ≡ simd-answer (item known.args.xs k) (item known.args.bits k) =
+        rw (known.select.ensures.value, known.simd_lt-valid.ensures.value,
+            get_or-select_lanes mask known.add-y.result known.splat-11.result k 0
+              (grind_qf only (length-zip_with ltb ofs limit, lt, rt))
+              (omega only (small, known.add-y.range-length))
+              (omega only (small, known.splat-11.range-length)),
+            get_or-zip_with ltb ofs limit k 0 0 false lt rt,
+            z31, z30, z29, z28, z27, z26, z25, z24, z23, z22, z21, z20, z19, z18, z17, z16, z15, z14, z13, z12, z11, z10, z9, z8, z7, z6, z5, z4, z3, z2, z1, z0) refl in
+    rw chosen (vector-law _ _ (known.ranges.xs-lanes k small) (known.requires k small))

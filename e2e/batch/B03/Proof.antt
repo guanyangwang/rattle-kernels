@@ -1,0 +1,173 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Numbers.Simd use lanes
+from Rattle.rsqrt_core.specs use initial, bounded, decode-valid, encoded, gap, estimate-bound, Seed, wrap-pair
+from Rattle.rsqrt_core.crate.needs use estimate-overflow_sub-result-goal, estimate-returns-goal
+from std.Path use refl, ◌≡◌, ◌∙◌
+from RattleIeee.Float use binary32, canonicalize
+from RattleIeee.Bits use of_bits
+from Rattle.rsqrt_core.specs use empty, extend, justified-bits, plain-seed, GoodSeed
+from native.List use length-set, get_elem?-eq-get_or
+from std.Path use sym
+from Rattle.rsqrt_core.crate.needs use rsqrt_batch-loop-i-preserved-goal, rsqrt_batch-loop-src-preserved-goal
+from Rattle.rsqrt_core.specs use correct
+from Prim.Native.Nat use ℕ, ◌-◌, ◌+◌, ◌<◌, ◌≤◌
+from std.List use List, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from native.List use length, take, drop, get_or-append, get_or-append_right, get_or-take, get_or-drop, length-take_of_le
+from Rattle.rsqrt_core.crate.needs use estimate8-returns-goal
+from Rattle.rsqrt_core.specs use number, one, root-div, justified
+from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with
+from RattleIeee.Arithmetic use sqrt, div
+from native.List use get_or-map_of_lt, get_or-replicate, get_or
+from std.Path use ap
+from Rattle.rsqrt_core.crate.needs use block-finish-requires-goal
+from Rattle.rsqrt_core.crate.needs use block-finish-2-requires-goal
+from Rattle.rsqrt_core.crate.needs use block-finish-3-requires-goal
+from Rattle.rsqrt_core.crate.needs use block-finish-4-requires-goal
+from Rattle.rsqrt_core.crate.needs use block-finish-5-requires-goal
+from Rattle.rsqrt_core.crate.needs use block-finish-6-requires-goal
+from Rattle.rsqrt_core.crate.needs use block-finish-7-requires-goal
+from Rattle.rsqrt_core.crate.needs use block-finish-8-requires-goal
+pub ruleset default_tactic = (auto, lanes, with_elements, empty, extend, justified-bits, initial, bounded, decode-valid, encoded, gap, wrap-pair)
+
+pub estimate-overflow_sub-result {𝓁} : estimate-overflow_sub-result-goal {𝓁}
+estimate-overflow_sub-result known =
+    let ok : GoodSeed known.args.raw known.to_bits-bits.result =
+        rw (known.to_bits-bits.ensures.value, known.reciprocal.is)
+           (plain-seed known.args.raw known.sqrt.result known.requires.0 known.requires.1
+              (rw known.from_bits-x.ensures.value at known.sqrt.ensures.value)) in
+    omega only ok.0
+
+pub estimate-returns {𝓁} : estimate-returns-goal {𝓁}
+estimate-returns known =
+    let ok : GoodSeed known.args.raw known.to_bits-bits.result =
+        rw (known.to_bits-bits.ensures.value, known.reciprocal.is)
+           (plain-seed known.args.raw known.sqrt.result known.requires.0 known.requires.1
+              (rw known.from_bits-x.ensures.value at known.sqrt.ensures.value)) in
+    ok.2
+
+pub rsqrt_batch-loop-i-preserved {𝓁} : rsqrt_batch-loop-i-preserved-goal {𝓁}
+rsqrt_batch-loop-i-preserved known =
+    let old = known.loop-i in
+    let inv = old.invariant in
+    let lt = rw known.len-4.ensures.value at known.loop-i-test.is in
+    let src = known.args.src.now in
+    (omega only (known.i.is, lt), length-set _ _ _ ∙ inv.1,
+     rw known.i.is (extend src old.dst old.i known.element-src.value known.rsqrt_bits-dst.result
+        (omega only (inv.1, lt)) inv.2 (grind_qf only (known.element-src.is, get_elem?-eq-get_or src 0 lt))
+        known.rsqrt_bits-dst.ensures.value))
+
+copy-eight : (src dst chunk rest : List ℕ) (i : ℕ) →
+    i ≤ length dst → length chunk ≡ 8 → correct src dst i → correct (take 8 (drop i src)) chunk 8 →
+    correct src (take i dst ++ (chunk ++ rest)) (i + 8)
+copy-eight src dst chunk rest i size width earlier current j below =
+    let len = length-take_of_le i dst size in
+    let cases : (j < i) ⊎ (i ≤ j) = omega in
+    elim cases [
+      inl before ↦
+        rw (get_or-append (take i dst) _ 0 j (omega only (before, len)), get_or-take i dst j 0 before)
+           (earlier j before)
+    | inr reached ↦
+        let k = j - length (take i dst) in
+        let index : i + k ≡ j = omega only (len, reached) in
+        let kl : k < 8 = omega only (len, reached, below) in
+        rw (get_or-append_right (take i dst) (chunk ++ rest) 0 j (omega only (reached, len)),
+            get_or-append chunk rest 0 k (omega only (kl, width)))
+           (rw (get_or-take 8 (drop i src) k 0 kl, get_or-drop i src k 0, index) at (current k kl))
+    ]
+
+pub rsqrt_batch-loop-src-preserved {𝓁} : rsqrt_batch-loop-src-preserved-goal {𝓁}
+rsqrt_batch-loop-src-preserved known =
+    let inv = known.loop-src.invariant in
+    let lt = rw known.len-3.ensures.value at known.loop-src-test.is in
+    (omega only (known.i.is, lt), known.borrow-index.length ∙ inv.1,
+     rw (known.i.is, known.index-2.ensures.value.1, known.end-value, known.copy_to_slice.ensures.value)
+       (copy-eight known.args.src.now known.loop-src.dst known.block-ys.result _ known.loop-src.i
+          (omega only (inv.1, lt)) known.block-ys.range-length inv.2
+          (rw (known.from_slice-xs.ensures.value, known.index.ensures.value) at known.block-ys.ensures.value)))
+
+pub estimate8-returns {𝓁} : estimate8-returns-goal {𝓁}
+estimate8-returns known k small =
+    let x = known.args.x in
+    let r = known.sqrt-roots.result in
+    let y = known.div.result in
+    let c = known.splat.result in
+    let xk : k < length x = omega only (known.ranges.x-length, small) in
+    let rk : k < length r = omega only (known.sqrt-roots.range-length, small) in
+    let root : canonicalize (number r k) ≡ sqrt binary32 (number x k) =
+        sym (get_or-map_of_lt r one one k canonicalize rk)
+        ∙ ap (λ a. get_or a k one) known.sqrt-roots.ensures.value
+        ∙ get_or-map_of_lt x one one k (sqrt binary32) xk in
+    let exact : number c k ≡ one = rw known.splat.ensures.value (get_or-replicate one one 8 small) in
+    let quotient : canonicalize (number y k) ≡ div binary32 one (number r k) =
+        sym (get_or-map_of_lt y one one k canonicalize (omega only (known.div.range-length, small)))
+        ∙ ap (λ a. get_or a k one) known.div.ensures.value
+        ∙ get_or-zip_with (div binary32) c r k one one one (omega only (known.splat.range-length, small)) rk
+        ∙ ap (λ a. div binary32 a (number r k)) exact in
+    root-div (number x k) (number r k) (number y k) root quotient
+
+pub block-finish-requires {𝓁} : block-finish-requires-goal {𝓁}
+block-finish-requires known =
+    let picked : known.element-r.value ≡ number known.estimate8.result 0 =
+        grind_qf only (known.element-r.is, known.to_array-r.ensures.value,
+          get_elem?-eq-get_or known.estimate8.result one {n = 0} (omega only known.estimate8.range-length)) in
+    let ok = known.estimate8.ensures.value 0 omega in
+    rw picked (rw (known.from_array-x.ensures.value, known.from_bits.ensures.value) at ok)
+
+pub block-finish-2-requires {𝓁} : block-finish-2-requires-goal {𝓁}
+block-finish-2-requires known =
+    let picked : known.element-r-2.value ≡ number known.estimate8.result 1 =
+        grind_qf only (known.element-r-2.is, known.to_array-r.ensures.value,
+          get_elem?-eq-get_or known.estimate8.result one {n = 1} (omega only known.estimate8.range-length)) in
+    let ok = known.estimate8.ensures.value 1 omega in
+    rw picked (rw (known.from_array-x.ensures.value, known.from_bits-2.ensures.value) at ok)
+
+pub block-finish-3-requires {𝓁} : block-finish-3-requires-goal {𝓁}
+block-finish-3-requires known =
+    let picked : known.element-r-3.value ≡ number known.estimate8.result 2 =
+        grind_qf only (known.element-r-3.is, known.to_array-r.ensures.value,
+          get_elem?-eq-get_or known.estimate8.result one {n = 2} (omega only known.estimate8.range-length)) in
+    let ok = known.estimate8.ensures.value 2 omega in
+    rw picked (rw (known.from_array-x.ensures.value, known.from_bits-3.ensures.value) at ok)
+
+pub block-finish-4-requires {𝓁} : block-finish-4-requires-goal {𝓁}
+block-finish-4-requires known =
+    let picked : known.element-r-4.value ≡ number known.estimate8.result 3 =
+        grind_qf only (known.element-r-4.is, known.to_array-r.ensures.value,
+          get_elem?-eq-get_or known.estimate8.result one {n = 3} (omega only known.estimate8.range-length)) in
+    let ok = known.estimate8.ensures.value 3 omega in
+    rw picked (rw (known.from_array-x.ensures.value, known.from_bits-4.ensures.value) at ok)
+
+pub block-finish-5-requires {𝓁} : block-finish-5-requires-goal {𝓁}
+block-finish-5-requires known =
+    let picked : known.element-r-5.value ≡ number known.estimate8.result 4 =
+        grind_qf only (known.element-r-5.is, known.to_array-r.ensures.value,
+          get_elem?-eq-get_or known.estimate8.result one {n = 4} (omega only known.estimate8.range-length)) in
+    let ok = known.estimate8.ensures.value 4 omega in
+    rw picked (rw (known.from_array-x.ensures.value, known.from_bits-5.ensures.value) at ok)
+
+pub block-finish-6-requires {𝓁} : block-finish-6-requires-goal {𝓁}
+block-finish-6-requires known =
+    let picked : known.element-r-6.value ≡ number known.estimate8.result 5 =
+        grind_qf only (known.element-r-6.is, known.to_array-r.ensures.value,
+          get_elem?-eq-get_or known.estimate8.result one {n = 5} (omega only known.estimate8.range-length)) in
+    let ok = known.estimate8.ensures.value 5 omega in
+    rw picked (rw (known.from_array-x.ensures.value, known.from_bits-6.ensures.value) at ok)
+
+pub block-finish-7-requires {𝓁} : block-finish-7-requires-goal {𝓁}
+block-finish-7-requires known =
+    let picked : known.element-r-7.value ≡ number known.estimate8.result 6 =
+        grind_qf only (known.element-r-7.is, known.to_array-r.ensures.value,
+          get_elem?-eq-get_or known.estimate8.result one {n = 6} (omega only known.estimate8.range-length)) in
+    let ok = known.estimate8.ensures.value 6 omega in
+    rw picked (rw (known.from_array-x.ensures.value, known.from_bits-7.ensures.value) at ok)
+
+pub block-finish-8-requires {𝓁} : block-finish-8-requires-goal {𝓁}
+block-finish-8-requires known =
+    let picked : known.element-r-8.value ≡ number known.estimate8.result 7 =
+        grind_qf only (known.element-r-8.is, known.to_array-r.ensures.value,
+          get_elem?-eq-get_or known.estimate8.result one {n = 7} (omega only known.estimate8.range-length)) in
+    let ok = known.estimate8.ensures.value 7 omega in
+    rw picked (rw (known.from_array-x.ensures.value, known.from_bits-8.ensures.value) at ok)

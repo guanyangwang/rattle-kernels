@@ -1,0 +1,6 @@
+    let mut i = 0usize;
+    while i < src.len() {
+        dst[i] = rsqrt_bits(src[i]);
+        i += 1;
+    }
+}

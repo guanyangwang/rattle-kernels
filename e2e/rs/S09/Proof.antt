@@ -1,0 +1,28 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.rsqrt_core.specs use initial, bounded, decode-valid, encoded, gap, estimate-bound, Seed, wrap-pair
+from Rattle.rsqrt_core.crate.needs use estimate-overflow_sub-result-goal, estimate-returns-goal
+from std.Path use refl, ◌≡◌, ◌∙◌
+from RattleIeee.Float use binary32, canonicalize
+from RattleIeee.Bits use of_bits
+pub ruleset default_tactic = (auto, initial, bounded, decode-valid, encoded, gap, wrap-pair)
+
+pub estimate-overflow_sub-result {𝓁} : estimate-overflow_sub-result-goal {𝓁}
+estimate-overflow_sub-result known =
+    let raw = known.args.raw in
+    let bits = known.to_bits-bits.result in
+    let eq : canonicalize (of_bits binary32 bits) ≡ Seed raw =
+        known.to_bits-bits.ensures.value ∙ known.reciprocal.is ∙
+        rw (known.new.ensures.value, known.sqrt.ensures.value, known.new-x.ensures.value, known.from_bits.ensures.value) refl in
+    let valid = estimate-bound raw bits known.requires.0 known.requires.1 known.to_bits-bits.range eq in
+    omega only valid.0
+
+pub estimate-returns {𝓁} : estimate-returns-goal {𝓁}
+estimate-returns known =
+    let raw = known.args.raw in
+    let bits = known.to_bits-bits.result in
+    let eq : canonicalize (of_bits binary32 bits) ≡ Seed raw =
+        known.to_bits-bits.ensures.value ∙ known.reciprocal.is ∙
+        rw (known.new.ensures.value, known.sqrt.ensures.value, known.new-x.ensures.value, known.from_bits.ensures.value) refl in
+    (estimate-bound raw bits known.requires.0 known.requires.1 known.to_bits-bits.range eq).2

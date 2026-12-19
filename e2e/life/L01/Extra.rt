@@ -1,0 +1,42 @@
+#[total]
+#[inline(always)]
+fn column(src: &[u8], y: usize, x: usize) -> (bool, bool, bool)
+    requires { (length src.now ≡ 65536) × (y < 256) × (x < 256) }
+    ensures { result ≡ specs.column (specs.view src.now) y x }
+{
+    let u = ((y + 255) % 256) * 256;
+    let v = y * 256;
+    let w = ((y + 1) % 256) * 256;
+    (read(src,u+x), read(src,v+x), read(src,w+x))
+}
+
+#[total]
+fn row(src: &[u8], dst: &mut [u8], y: usize)
+    requires { (length src.now ≡ 65536) × (length dst.old ≡ 65536) × (y < 256) × specs.prefix dst.old (specs.tick (specs.view src.now)) (y * 256) }
+    ensures { (length dst.new ≡ 65536) × specs.prefix dst.new (specs.tick (specs.view src.now)) ((y + 1) * 256) }
+{
+    let mut left = column(src, y, 255);
+    let mut mid = column(src, y, 0);
+    let mut x = 0usize;
+    while x < 256 {
+        let right = column(src, y, (x+1)%256);
+        let c = rule(left.0, mid.0, right.0, left.1, mid.1, right.1, left.2, mid.2, right.2);
+        dst[y*256+x] = c;
+        left = mid;
+        mid = right;
+        x += 1;
+    }
+}
+
+#[total]
+fn step(src: &[u8], dst: &mut [u8])
+    requires { (length src.now ≡ 65536) × (length dst.old ≡ 65536) }
+    ensures { specs.complete dst.new (specs.tick (specs.view src.now)) }
+{
+    let mut y = 0usize;
+    while y < 256 {
+        row(src, dst, y);
+        y += 1;
+    }
+}
+

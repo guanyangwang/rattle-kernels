@@ -1,0 +1,31 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.rsqrt_core.specs use initial, bounded, decode-valid, encoded
+from Rattle.rsqrt_core.specs use empty, extend, first-shift, more-shift, sub-reduce, normal-reduce, finish-full
+from Rattle.rsqrt_core.crate.needs use rsqrt_bits-returns-goal, rsqrt_batch-loop-i-preserved-goal, normalize-loop-m-preserved-goal
+from native.List use length-set, get_elem?-eq-get_or
+from std.Path use sym
+from std.Path use ◌∙◌
+pub ruleset default_tactic = (auto, empty, extend, first-shift, more-shift, sub-reduce, normal-reduce, finish-full, initial, bounded, decode-valid, encoded)
+
+pub rsqrt_batch-loop-i-preserved {𝓁} : rsqrt_batch-loop-i-preserved-goal {𝓁}
+rsqrt_batch-loop-i-preserved known =
+    let old = known.loop-i in
+    let inv = old.invariant in
+    let lt = rw known.len-3.ensures.value at known.loop-i-test.is in
+    let src = known.args.src.now in
+    (omega only (known.i.is, lt), length-set _ _ _ ∙ inv.1,
+     rw known.i.is (extend src old.dst old.i known.element-src.value known.rsqrt_bits-dst.result
+        (omega only (inv.1, lt)) inv.2 (grind_qf only (known.element-src.is, get_elem?-eq-get_or src 0 lt))
+        known.rsqrt_bits-dst.ensures.value))
+
+pub normalize-loop-m-preserved {𝓁} : normalize-loop-m-preserved-goal {𝓁}
+normalize-loop-m-preserved known =
+    rw (known.m.is, known.q.is) (more-shift _ _ _ known.loop-m.invariant known.loop-m-test.is)
+
+pub rsqrt_bits-returns {𝓁} : rsqrt_bits-returns-goal {𝓁}
+rsqrt_bits-returns known =
+    finish-full known.args.raw known.normalize-z.result.0 known.normalize-z.result.1 known.small-v.result
+        (grind_qf only known.if-raw-eq0.is) known.if-raw-ge2139095040.is
+        known.normalize-z.ensures.value known.small-v.ensures.value

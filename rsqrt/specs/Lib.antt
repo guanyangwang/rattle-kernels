@@ -1,0 +1,158 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌/◌, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, ◌^◌
+from native.Bool use leb, ltb
+from native.Nat use pow-suc, mul-le-mul, mul-le-mul_left
+from std.Bool use Bool, cond, false, true, not, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, ◌≡◌
+
+-- Binary32 x in [1,4). raw is its unsigned encoding. x = m / 2^23.
+-- The candidate y represents y / 2^24 in [1/2,1], so the output bits are
+-- y + 0x3e800000. Both endpoints are representable.
+abbrev pub valid : ℕ → Type 0
+valid m = (8388608 ≤ m) × (m < 33554432)
+
+abbrev pub decode : ℕ → ℕ
+decode raw = cond (ltb raw 1073741824) (raw - 1056964608) ((raw - 1065353216) * 2)
+
+pub decode-valid : (raw : ℕ) → 1065353216 ≤ raw → raw < 1082130432 → valid (decode raw)
+decode-valid raw lo hi = grind_qf
+
+-- True iff the exact inverse square root is at or above the lower midpoint.
+abbrev pub cut : ℕ → ℕ → Bool
+cut m y = leb (m * (2 * y - 1) * (2 * y - 1)) (2 ^ 73)
+
+abbrev pub bracket : ℕ → ℕ → Type 0
+bracket m y = (8388608 ≤ y) × (y ≤ 16777216) × (cut m y ≡ true) × (cut m (y + 1) ≡ false)
+
+abbrev pub interval : ℕ → ℕ → ℕ → Type 0
+interval m lo hi = (8388608 ≤ lo) × (lo < hi) × (hi ≤ 16777217) ×
+    (cut m lo ≡ true) × (cut m hi ≡ false)
+
+pub initial : (m : ℕ) → valid m → interval m 8388608 16777217
+initial m h = grind_qf
+
+pub bounded : (m z : ℕ) → m < 33554432 → z < 33554434 → m * z * z < 2 ^ 128
+bounded m z hm hz =
+    let mp : m ≤ 33554432 = omega in
+    let zp : z ≤ 33554434 = omega in
+    omega (mul-le-mul (mul-le-mul mp zp) zp)
+
+-- Squared relative error bound. In the represented units the quantity
+-- m*(2*y)^2 / 2^73 is exactly x times the square of the returned value.
+abbrev pub accurate : ℕ → ℕ → Type 0
+accurate m y =
+    (33554432 * 16777215 * 16777215 ≤ m * (2 * y) * (2 * y)) ×
+    (m * (2 * y) * (2 * y) ≤ 33554432 * 16777217 * 16777217)
+
+scale-sq : (m a b : ℕ) → a ≤ b → m * a * a ≤ m * b * b
+scale-sq m a b h = mul-le-mul (mul-le-mul_left m h) h
+
+pub relative : (m y : ℕ) → valid m → bracket m y → accurate m y
+relative m y range hits =
+    let lo : m * (2 * y - 1) * (2 * y - 1) ≤ 2 ^ 73 = grind_qf hits.2 in
+    let hi : 2 ^ 73 ≤ m * (2 * y + 1) * (2 * y + 1) = grind_qf hits.3 in
+    let lower = scale-sq m (16777215 * (2 * y + 1)) (16777216 * (2 * y)) (omega hits.0) in
+    let first : 33554432 * 16777215 * 16777215 ≤ m * (2 * y) * (2 * y) =
+        omega (lower, mul-le-mul_left (16777215 * 16777215) hi) in
+    let cases : (y ≡ 8388608) ⊎ (8388608 < y) = omega hits.0 in
+    (first, elim cases [
+        inl eq ↦ rw eq (omega range.1)
+      | inr gt ↦
+        let upper = scale-sq m (16777216 * (2 * y)) (16777217 * (2 * y - 1)) (omega gt) in
+        omega (upper, mul-le-mul_left (16777217 * 16777217) lo)
+    ])
+
+-- Total reference search in the logic. A fixed number of steps is sufficient
+-- because the initial interval has width 2^23 + 1. At width 1 the midpoint
+-- repeats the lower endpoint, so the invariant still holds.
+abbrev pub search24 : (fuel m lo hi : ℕ) → ℕ
+search24 zero m lo hi = lo
+search24 (suc n) m lo hi =
+    let mid = (lo + hi) / 2 in
+    cond (cut m mid) (search24 n m mid hi) (search24 n m lo mid)
+
+choose : (b : Bool) (x y : ℕ) (P : ℕ → Type 0) →
+    (b ≡ true → P x) → (b ≡ false → P y) → P (cond b x y)
+choose true x y P ycase ncase = ycase refl
+choose false x y P ycase ncase = ncase refl
+
+pub search-correct : (n m lo hi : ℕ) → interval m lo hi → hi - lo ≤ 2 ^ n →
+    bracket m (search24 n m lo hi)
+search-correct zero m lo hi inv width = grind_qf
+search-correct (suc n) m lo hi inv width =
+    let mid = (lo + hi) / 2 in
+    let start : lo ≤ mid = omega inv.1 in
+    let stop : mid < hi = omega inv.1 in
+    let shrink : (hi - mid ≤ 2 ^ n) × (mid - lo ≤ 2 ^ n) = omega (pow-suc 2 n, inv.1) in
+    choose (cut m mid) (search24 n m mid hi) (search24 n m lo mid) (bracket m)
+      (λ ok. search-correct n m mid hi (omega inv.0, stop, inv.2, ok, inv.4) shrink.0)
+      (λ bad. search-correct n m lo mid (inv.0, grind_qf (inv.3, bad), omega inv.2, inv.3, bad) shrink.1)
+
+abbrev pub solve : ℕ → ℕ
+solve m = search24 24 m 8388608 16777217
+
+pub solve-correct : (m : ℕ) → valid m → bracket m (solve m)
+solve-correct m h = search-correct 24 m 8388608 16777217 (initial m h) omega
+
+abbrev pub with-guess : ℕ → ℕ → ℕ
+with-guess m y = cond (leb 8388608 y && leb y 16777216 && cut m y && not (cut m (y + 1))) y (solve m)
+
+pub repaired : (m y : ℕ) → valid m → bracket m (with-guess m y)
+repaired m y h = choose (leb 8388608 y && leb y 16777216 && cut m y && not (cut m (y + 1)))
+    y (solve m) (bracket m) (λ ycase. grind_qf) (λ ncase. solve-correct m h)
+
+pub all-guesses : (raw guess : ℕ) → 1065353216 ≤ raw → raw < 1082130432 →
+    accurate (decode raw) (with-guess (decode raw) guess)
+all-guesses raw guess lo hi =
+    let h = decode-valid raw lo hi in
+    relative (decode raw) (with-guess (decode raw) guess) h (repaired (decode raw) guess h)
+
+-- A nontrivial odd factor cannot divide a power of two. This discharges
+-- ties, including those exactly at a binade boundary, without a tie policy.
+odd-impossible : (n m t : ℕ) → 0 < t → m * (2 * t + 1) ≡ 2 ^ n → ⊥
+odd-impossible zero m t pos h =
+    let nz : 0 < m = grind_qf in
+    absurd (omega (mul-le-mul nz pos))
+odd-impossible (suc n) m t pos h =
+    let even : m ≡ (m / 2) * 2 = omega (pow-suc 2 n) in
+    let next : (m / 2) * (2 * t + 1) ≡ 2 ^ n = omega (rw even at h, pow-suc 2 n) in
+    odd-impossible n (m / 2) t pos next
+
+abbrev pub nearest : ℕ → ℕ → Type 0
+nearest m y =
+    (8388608 ≤ y) × (y ≤ 16777216) ×
+    (m * (2 * y - 1) * (2 * y - 1) < 2 ^ 73) ×
+    (2 ^ 73 < m * (2 * y + 1) * (2 * y + 1))
+
+pub no-tie : (m y : ℕ) → bracket m y → nearest m y
+no-tie m y b =
+    let p : 2 * y - 1 ≡ 2 * (y - 1) + 1 = omega b.0 in
+    let disagree : m * (2 * y - 1) * (2 * y - 1) ≡ 2 ^ 73 → ⊥ =
+        λ eq. odd-impossible 73 (m * (2 * y - 1)) (y - 1) (omega b.0)
+            (rw (← p) eq) in
+    let upper : 2 * (y + 1) - 1 ≡ 2 * y + 1 = omega in
+    (b.0, b.1, grind_qf (disagree, b.2), rw (← upper) (grind_qf b.3))
+
+pub correctly-rounded : (raw guess : ℕ) → 1065353216 ≤ raw → raw < 1082130432 →
+    nearest (decode raw) (with-guess (decode raw) guess)
+correctly-rounded raw guess lo hi =
+    no-tie (decode raw) (with-guess (decode raw) guess) (repaired (decode raw) guess (decode-valid raw lo hi))
+
+-- The same candidate can satisfy the relative error bound and still be one
+-- ULP wrong. Exact witnesses from the complete audit of the cubic update.
+
+-- x=403a18e3, guess=3f16209f, nearest=3f16209e
+pub witness1 : accurate (decode 1077549283) 9838751 × (nearest (decode 1077549283) 9838751 → ⊥) × nearest (decode 1077549283) 9838750
+witness1 = (grind_qf, λ miss. grind_qf (miss.2, miss.3), grind_qf)
+
+-- x=406a3ece, guess=3f05cfd3, nearest=3f05cfd4
+pub witness2 : accurate (decode 1080704718) 8769491 × (nearest (decode 1080704718) 8769491 → ⊥) × nearest (decode 1080704718) 8769492
+witness2 = (grind_qf, λ miss. grind_qf (miss.2, miss.3), grind_qf)
+
+-- Reuse a single lower midpoint square to recover the upper comparison.
+pub gap : (m y : ℕ) → 8388608 ≤ y →
+    m * (2 * y - 1) * (2 * y - 1) + 8 * m * y ≡ m * (2 * (y + 1) - 1) * (2 * (y + 1) - 1)
+gap m y lo =
+    let step : (2 * (y + 1) - 1) ≡ (2 * y - 1) + 2 = omega in
+    let times : (2 * y - 1) + 1 ≡ 2 * y = omega in
+    rw step (omega (ap (λ k. 4 * m * k) times))

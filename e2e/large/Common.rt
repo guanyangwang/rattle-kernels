@@ -1,0 +1,22 @@
+#![targets("x86_64-linux")]
+
+#[total]
+#[inline(always)]
+fn read(src: &[u8], i: usize) -> bool
+    requires { i < length src.now }
+    ensures { result ≡ specs.view src.now i }
+{
+    src[i] == 1
+}
+
+#[total]
+#[inline(always)]
+fn rule(a: bool, b: bool, c: bool, d: bool, e: bool,
+        f: bool, g: bool, h: bool, i: bool) -> u8
+    ensures { result ≡ specs.cell (specs.rule a b c d e f g h i) }
+{
+    let sum = (a as u8) + (b as u8) + (c as u8) + (d as u8)
+            + (f as u8) + (g as u8) + (h as u8) + (i as u8);
+    (sum == 3 || (e && sum == 2)) as u8
+}
+

@@ -1,0 +1,33 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.rsqrt_core.specs use initial, bounded, decode-valid, encoded
+from Rattle.rsqrt_core.specs use empty, extend
+from Rattle.rsqrt_core.crate.needs use rsqrt_batch-loop-i-preserved-goal
+from native.List use length-set, get_elem?-eq-get_or
+from std.Path use sym
+from std.Path use ◌∙◌
+from Rattle.rsqrt_core.crate.needs use direct-returns-goal
+from Rattle.rsqrt_core.specs use direct-result, Direct
+from RattleIeee.Float use binary32, canonicalize
+from RattleIeee.Bits use of_bits
+from std.Path use ◌≡◌, refl
+pub ruleset default_tactic = (auto, empty, extend, initial, bounded, decode-valid, encoded)
+
+pub rsqrt_batch-loop-i-preserved {𝓁} : rsqrt_batch-loop-i-preserved-goal {𝓁}
+rsqrt_batch-loop-i-preserved known =
+    let old = known.loop-i in
+    let inv = old.invariant in
+    let lt = rw known.len-3.ensures.value at known.loop-i-test.is in
+    let src = known.args.src.now in
+    (omega only (known.i.is, lt), length-set _ _ _ ∙ inv.1,
+     rw known.i.is (extend src old.dst old.i known.element-src.value known.rsqrt_bits-dst.result
+        (omega only (inv.1, lt)) inv.2 (grind_qf only (known.element-src.is, get_elem?-eq-get_or src 0 lt))
+        known.rsqrt_bits-dst.ensures.value))
+pub direct-returns {𝓁} : direct-returns-goal {𝓁}
+direct-returns known =
+    let eq : canonicalize (of_bits binary32 known.to_bits.result) ≡ Direct known.args.raw =
+        known.to_bits.ensures.value ∙ known.cast-y.ensures.value ∙
+        rw (known.quotient.is, known.new-2.ensures.value, known.sqrt-r.ensures.value, known.cast-x.ensures.value,
+            known.new.ensures.value, known.from_bits.ensures.value) refl in
+    direct-result known.args.raw known.to_bits.result known.requires.0 known.requires.1 known.to_bits.range eq

@@ -1,0 +1,13 @@
+abbrev pub column : Board → ℕ → ℕ → Bool × Bool × Bool
+column b y x = (b (before y * 256 + x), b (y * 256 + x), b (after y * 256 + x))
+
+pub cell-of-columns : (b : Board) (y x : ℕ) → y < 256 → x < 256 →
+    let l = column b y (before x) in
+    let m = column b y x in
+    let r = column b y (after x) in
+    rule l.0 m.0 r.0 l.1 m.1 r.1 l.2 m.2 r.2 ≡ tick b (y * 256 + x)
+cell-of-columns b y x yy xx =
+    let i = y * 256 + x in
+    let a : i / 256 ≡ y = omega only xx in
+    let c : i % 256 ≡ x = omega only xx in
+    sym (tick-at b i (omega only (yy, xx)) ∙ λ t. neighbourhood b (a t) (c t))

@@ -1,0 +1,1 @@
+{"wrong":[["src[i+3]","src[i+2]"]],"seam":[["s == 0 { prev(l)","s == 1 { prev(l)"]],"layout":[["j%4*4","j%4*3"]],"reuse":[["top = mid;","top = bot;"]]}

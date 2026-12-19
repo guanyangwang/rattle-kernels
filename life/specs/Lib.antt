@@ -1,0 +1,319 @@
+from Prim.Native.Nat use suc, zero
+from native.Nat use mod-lt
+from native.Bool use ltb
+from std.Logic use ◌⊎◌, inl, inr
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, ℕ, ◌+◌
+from native.Bits use test_bit-bit_and, test_bit-bit_or, test_bit-bit_xor
+pub from native.Bits use test_bit
+from native.Bool use eqb
+from std.Bool use Bool, and-eq-true_iff, beq, cond, false, not, true, ◌&&◌, ◌||◌
+from std.Path use refl, ◌≡◌
+from Prim.Native.Nat use ◌%◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use test_bit-div-two-pow, test_bit-mod-two-pow, test_bit-mul-two-pow
+from native.Nat use mod-eq_of_lt
+from std.Path use ap, sym, ◌∙◌
+
+-- Specification. State e is the centre. Only the other eight enter the count.
+abbrev pub cell : Bool → ℕ
+cell b = cond b 1 0
+
+abbrev pub rule : (a b c d e f g h i : Bool) → Bool
+rule a b c d e f g h i =
+    let n = cell a + cell b + cell c + cell d + cell f + cell g + cell h + cell i in
+    eqb n 3 || (e && eqb n 2)
+
+-- Gates shared between the truth table and the packed natural number.
+abbrev pub circuit : {A : Type 0} → (A → A → A) → (A → A → A) → (A → A → A)
+    → (a b c d e f g h i : A) → A
+circuit x y z a b c d e f g h i =
+    let ab = x a b in
+    let gh = x g h in
+    let hi1 = z (y a b) (y ab c) in
+    let hi2 = z (y g h) (y gh i) in
+    let lo1 = x ab c in
+    let lo2 = x gh i in
+    let sides = x d f in
+    let hi3 = y d f in
+    let mix = x lo1 lo2 in
+    let hi4 = z (y lo1 lo2) (y mix sides) in
+    let odd = x mix sides in
+    let pass = y (x (x hi1 hi2) (x hi3 hi4)) (z odd e) in
+    let over = z (y hi1 hi2) (y hi3 hi4) in
+    x pass (y pass over)
+
+abbrev pub word : (a b c d e f g h i : ℕ) → ℕ
+word = circuit bit_xor bit_and bit_or
+
+abbrev pub gates : (a b c d e f g h i : Bool) → Bool
+gates = circuit (λ x y. not (beq x y)) ◌&&◌ ◌||◌
+
+abbrev both : (Bool → Bool) → Bool
+both f = f false && f true
+
+at-bit : (p : Bool → Bool) → both p ≡ true → (x : Bool) → p x ≡ true
+at-bit p h false = ((and-eq-true_iff (p false) (p true)).0 h).0
+at-bit p h true = ((and-eq-true_iff (p false) (p true)).0 h).1
+
+agree : (u v : Bool) → beq u v ≡ true → u ≡ v
+agree u v h = grind_qf
+
+abbrev good : (a b c d e f g h i : Bool) → Bool
+good a b c d e f g h i = beq (gates a b c d e f g h i) (rule a b c d e f g h i)
+abbrev check8 : (a b c d e f g h : Bool) → Bool
+check8 a b c d e f g h = both (good a b c d e f g h)
+abbrev check7 : (a b c d e f g : Bool) → Bool
+check7 a b c d e f g = both (check8 a b c d e f g)
+abbrev check6 : (a b c d e f : Bool) → Bool
+check6 a b c d e f = both (check7 a b c d e f)
+abbrev check5 : (a b c d e : Bool) → Bool
+check5 a b c d e = both (check6 a b c d e)
+abbrev check4 : (a b c d : Bool) → Bool
+check4 a b c d = both (check5 a b c d)
+abbrev check3 : (a b c : Bool) → Bool
+check3 a b c = both (check4 a b c)
+abbrev check2 : (a b : Bool) → Bool
+check2 a b = both (check3 a b)
+abbrev check1 : (a : Bool) → Bool
+check1 a = both (check2 a)
+abbrev check0 : Bool
+check0  = both (check1)
+
+checked : check0 ≡ true
+checked = refl
+
+pub truth : (a b c d e f g h i : Bool) → gates a b c d e f g h i ≡ rule a b c d e f g h i
+truth a b c d e f g h i =
+    let ok0 = at-bit (check1) checked a in
+    let ok1 = at-bit (check2 a) ok0 b in
+    let ok2 = at-bit (check3 a b) ok1 c in
+    let ok3 = at-bit (check4 a b c) ok2 d in
+    let ok4 = at-bit (check5 a b c d) ok3 e in
+    let ok5 = at-bit (check6 a b c d e) ok4 f in
+    let ok6 = at-bit (check7 a b c d e f) ok5 g in
+    let ok7 = at-bit (check8 a b c d e f g) ok6 h in
+    let ok8 = at-bit (good a b c d e f g h) ok7 i in
+    agree (gates a b c d e f g h i) (rule a b c d e f g h i) ok8
+
+-- No bound on k or the words is needed. All operations are lane-local.
+pub lane-correct : (a b c d e f g h i k : ℕ) →
+    test_bit (word a b c d e f g h i) k ≡
+    rule (test_bit a k) (test_bit b k) (test_bit c k)
+         (test_bit d k) (test_bit e k) (test_bit f k)
+         (test_bit g k) (test_bit h k) (test_bit i k)
+lane-correct a b c d e f g h i k =
+    simp (test_bit-bit_xor, test_bit-bit_and, test_bit-bit_or)
+      (truth (test_bit a k) (test_bit b k) (test_bit c k)
+             (test_bit d k) (test_bit e k) (test_bit f k)
+             (test_bit g k) (test_bit h k) (test_bit i k))
+
+-- What the two machine shifts on neighbouring 64-bit words mean.
+
+abbrev pub left64 : ℕ → ℕ → ℕ
+left64 prev cur = bit_or (cur * 2 ^ 1 % 2 ^ 64) (prev / 2 ^ 63)
+
+abbrev pub right64 : ℕ → ℕ → ℕ
+right64 cur next = bit_or (cur / 2 ^ 1) (next * 2 ^ 63 % 2 ^ 64)
+
+outside64 : (n k : ℕ) → n < 2 ^ 64 → 64 ≤ k → test_bit n k ≡ false
+outside64 n k below above =
+    ap (λ x. test_bit x k) (sym (mod-eq_of_lt below)) ∙ test_bit-mod-two-pow 64 n k ∙ grind_qf
+
+pub left-correct : (prev cur k : ℕ) → prev < 2 ^ 64 → k < 64 →
+    test_bit (left64 prev cur) k ≡ cond (eqb k 0) (test_bit prev 63) (test_bit cur (k - 1))
+left-correct prev cur k limit below =
+    rw (test_bit-bit_or, test_bit-mod-two-pow 64 (cur * 2 ^ 1) k,
+        test_bit-mul-two-pow 1 cur k, test_bit-div-two-pow 63 prev k)
+        (grind_qf (outside64 prev (63 + k) limit))
+
+pub right-correct : (cur next k : ℕ) → cur < 2 ^ 64 → k < 64 →
+    test_bit (right64 cur next) k ≡ cond (eqb k 63) (test_bit next 0) (test_bit cur (k + 1))
+right-correct cur next k limit below =
+    rw (test_bit-bit_or, test_bit-div-two-pow 1 cur k,
+        test_bit-mod-two-pow 64 (next * 2 ^ 63) k, test_bit-mul-two-pow 63 next k)
+        (grind_qf (outside64 cur (1 + k) limit))
+
+-- The full neighbourhood of the middle word of a 3x3 block of words.
+abbrev pub block : (a b c d e f g h i : ℕ) → ℕ
+block a b c d e f g h i =
+    word (left64 a b) b (right64 b c) (left64 d e) e (right64 e f) (left64 g h) h (right64 h i)
+
+abbrev pub west : ℕ → ℕ → ℕ → Bool
+west p w k = cond (eqb k 0) (test_bit p 63) (test_bit w (k - 1))
+
+abbrev pub east : ℕ → ℕ → ℕ → Bool
+east w n k = cond (eqb k 63) (test_bit n 0) (test_bit w (k + 1))
+
+pub block-correct : (a b c d e f g h i k : ℕ) →
+    a < 2 ^ 64 → b < 2 ^ 64 → d < 2 ^ 64 → e < 2 ^ 64 →
+    g < 2 ^ 64 → h < 2 ^ 64 → k < 64 →
+    test_bit (block a b c d e f g h i) k ≡
+    rule (west a b k) (test_bit b k) (east b c k)
+         (west d e k) (test_bit e k) (east e f k)
+         (west g h k) (test_bit h k) (east h i k)
+block-correct a b c d e f g h i k ha hb hd he hg hh hk =
+    lane-correct (left64 a b) b (right64 b c) (left64 d e) e (right64 e f)
+                 (left64 g h) h (right64 h i) k
+    ∙ λ t. rule (left-correct a b k ha hk t) (test_bit b k) (right-correct b c k hb hk t)
+                (left-correct d e k hd hk t) (test_bit e k) (right-correct e f k he hk t)
+                (left-correct g h k hg hk t) (test_bit h k) (right-correct h i k hh hk t)
+
+-- The representation used in the sliding SIMD loop, at one bit position.
+-- A tuple holds whole-row parity and carry, side parity and carry, centre.
+abbrev pub row3 : Bool → Bool → Bool → Bool × Bool × Bool × Bool × Bool
+row3 l c r =
+    let p = not (beq l r) in
+    let q = l && r in
+    (not (beq p c), q || (p && c), p, q, c)
+
+abbrev pub reused : (a b c d e f g h i : Bool) → Bool
+reused a b c d e f g h i =
+    let t = row3 a b c in
+    let m = row3 d e f in
+    let bot = row3 g h i in
+    let pair = not (beq t.0 bot.0) in
+    let carry = (t.0 && bot.0) || (pair && m.2) in
+    let odd = not (beq pair m.2) in
+    let single = not (beq (not (beq t.1 bot.1)) (not (beq carry m.3))) in
+    let over = (t.1 && bot.1) || (carry && m.3) in
+    single && (odd || m.4) && not over
+
+abbrev reuse-test : (a b c d e f g h i : Bool) → Bool
+reuse-test a b c d e f g h i = beq (reused a b c d e f g h i) (rule a b c d e f g h i)
+abbrev reuse-check8 : (a b c d e f g h : Bool) → Bool
+reuse-check8 a b c d e f g h = both (reuse-test a b c d e f g h)
+abbrev reuse-check7 : (a b c d e f g : Bool) → Bool
+reuse-check7 a b c d e f g = both (reuse-check8 a b c d e f g)
+abbrev reuse-check6 : (a b c d e f : Bool) → Bool
+reuse-check6 a b c d e f = both (reuse-check7 a b c d e f)
+abbrev reuse-check5 : (a b c d e : Bool) → Bool
+reuse-check5 a b c d e = both (reuse-check6 a b c d e)
+abbrev reuse-check4 : (a b c d : Bool) → Bool
+reuse-check4 a b c d = both (reuse-check5 a b c d)
+abbrev reuse-check3 : (a b c : Bool) → Bool
+reuse-check3 a b c = both (reuse-check4 a b c)
+abbrev reuse-check2 : (a b : Bool) → Bool
+reuse-check2 a b = both (reuse-check3 a b)
+abbrev reuse-check1 : (a : Bool) → Bool
+reuse-check1 a = both (reuse-check2 a)
+abbrev reuse-check0 : Bool
+reuse-check0  = both (reuse-check1)
+
+reuse-checked : reuse-check0 ≡ true
+reuse-checked = refl
+
+pub reuse-law : (a b c d e f g h i : Bool) → reused a b c d e f g h i ≡ rule a b c d e f g h i
+reuse-law a b c d e f g h i =
+    let ok0 = at-bit (reuse-check1) reuse-checked a in
+    let ok1 = at-bit (reuse-check2 a) ok0 b in
+    let ok2 = at-bit (reuse-check3 a b) ok1 c in
+    let ok3 = at-bit (reuse-check4 a b c) ok2 d in
+    let ok4 = at-bit (reuse-check5 a b c d) ok3 e in
+    let ok5 = at-bit (reuse-check6 a b c d e) ok4 f in
+    let ok6 = at-bit (reuse-check7 a b c d e f) ok5 g in
+    let ok7 = at-bit (reuse-check8 a b c d e f g) ok6 h in
+    let ok8 = at-bit (reuse-test a b c d e f g h) ok7 i in
+    agree (reused a b c d e f g h i) (rule a b c d e f g h i) ok8
+
+
+-- Synchronous evolution on a torus of W words per row and H rows. A point
+-- is (row, column of words, bit), with bit 0 the leftmost cell of a word.
+-- Addresses outside the board are irrelevant. Bits beyond bit 63 are
+-- masked in outputs, so equality can be expressed as equality of functions.
+
+abbrev pub Grid : Type 0
+Grid = ℕ → ℕ → ℕ
+
+abbrev pub Cells : Type 0
+Cells = ℕ → ℕ → ℕ → Bool
+
+abbrev pub fit : Grid → Type 0
+fit grid = (y x : ℕ) → grid y x < 2 ^ 64
+
+abbrev pub cells : Grid → Cells
+cells grid y x = test_bit (grid y x)
+
+abbrev before : ℕ → ℕ → ℕ
+before size x = cond (eqb x 0) (size - 1) (x - 1)
+
+abbrev after : ℕ → ℕ → ℕ
+after size x = cond (eqb (x + 1) size) 0 (x + 1)
+
+abbrev pub next-cells : ℕ → ℕ → Cells → Cells
+next-cells w h a y x k =
+    let u = before h y in
+    let v = after h y in
+    let l = λ (r : ℕ). cond (eqb k 0) (a r (before w x) 63) (a r x (k - 1)) in
+    let s = λ (r : ℕ). cond (eqb k 63) (a r (after w x) 0) (a r x (k + 1)) in
+    ltb k 64 && rule (l u) (a u x k) (s u) (l y) (a y x k) (s y) (l v) (a v x k) (s v)
+
+abbrev pub next-words : ℕ → ℕ → Grid → Grid
+next-words w h a y x =
+    let u = before h y in
+    let v = after h y in
+    let l = before w x in
+    let s = after w x in
+    block (a u l) (a u x) (a u s) (a y l) (a y x) (a y s) (a v l) (a v x) (a v s) % 2 ^ 64
+
+mask-law : (a b : Bool) (k : ℕ) → (k < 64 → a ≡ b) → (ltb k 64 && a) ≡ (ltb k 64 && b)
+mask-law a b k eq =
+    let cases : (k < 64) ⊎ (64 ≤ k) = omega in
+    elim cases [ inl smaller ↦ rw (eq smaller) refl | inr larger ↦ grind_qf ]
+
+pub generation : (w h : ℕ) (a : Grid) → fit a → cells (next-words w h a) ≡ next-cells w h (cells a)
+generation w h a ok = λ t y x k.
+    let u = before h y in
+    let v = after h y in
+    let l = before w x in
+    let s = after w x in
+    let n = block (a u l) (a u x) (a u s) (a y l) (a y x) (a y s) (a v l) (a v x) (a v s) in
+    let step = block-correct (a u l) (a u x) (a u s) (a y l) (a y x) (a y s)
+                  (a v l) (a v x) (a v s) k (ok u l) (ok u x) (ok y l) (ok y x) (ok v l) (ok v x) in
+    (test_bit-mod-two-pow 64 n k ∙ mask-law _ _ k step) t
+
+abbrev pub generations : ℕ → ℕ → ℕ → Cells → Cells
+generations zero w h a = a
+generations (suc n) w h a = next-cells w h (generations n w h a)
+
+abbrev pub packed : ℕ → ℕ → ℕ → Grid → Grid
+packed zero w h a = a
+packed (suc n) w h a = next-words w h (packed n w h a)
+
+stays-fit : (n w h : ℕ) (a : Grid) → fit a → fit (packed n w h a)
+stays-fit zero w h a ok y x = ok y x
+stays-fit (suc n) w h a ok y x = mod-lt _ omega
+
+pub any-generations : (n w h : ℕ) (a : Grid) → fit a →
+    cells (packed n w h a) ≡ generations n w h (cells a)
+any-generations zero w h a ok = refl
+any-generations (suc n) w h a ok =
+    generation w h (packed n w h a) (stays-fit n w h a ok)
+    ∙ ap (next-cells w h) (any-generations n w h a ok)
+
+-- In the vertical SIMD layout a lane holds n words of a row, one in
+-- each strip. The word reference in the two outer strips crosses a lane.
+abbrev pub column : ℕ → ℕ → ℕ → ℕ
+column n strip lane = lane * n + strip
+
+abbrev pub left-strip : ℕ → ℕ → ℕ → ℕ
+left-strip n s l = column n (before n s) (cond (eqb s 0) (before 4 l) l)
+
+abbrev pub right-strip : ℕ → ℕ → ℕ → ℕ
+right-strip n s l = column n (after n s) (cond (eqb (s + 1) n) (after 4 l) l)
+
+pub strip-range : (n s l : ℕ) → s < n → l < 4 → column n s l < 4 * n
+strip-range n s l hs hl =
+    let cases : (l ≡ 0) ⊎ ((l ≡ 1) ⊎ ((l ≡ 2) ⊎ (l ≡ 3))) = omega in
+    elim cases [ inl p ↦ rw p omega | inr rest ↦ elim rest [
+        inl p ↦ rw p omega | inr last ↦ elim last [ inl p ↦ rw p omega | inr p ↦ rw p omega ] ] ]
+
+pub strip-west : (n s l : ℕ) → s < n → l < 4 → left-strip n s l ≡ before (4 * n) (column n s l)
+strip-west n s l hs hl =
+    let cases : (l ≡ 0) ⊎ ((l ≡ 1) ⊎ ((l ≡ 2) ⊎ (l ≡ 3))) = omega in
+    elim cases [ inl p ↦ rw p grind_qf | inr rest ↦ elim rest [
+        inl p ↦ rw p grind_qf | inr last ↦ elim last [ inl p ↦ rw p grind_qf | inr p ↦ rw p grind_qf ] ] ]
+
+pub strip-east : (n s l : ℕ) → s < n → l < 4 → right-strip n s l ≡ after (4 * n) (column n s l)
+strip-east n s l hs hl =
+    let cases : (l ≡ 0) ⊎ ((l ≡ 1) ⊎ ((l ≡ 2) ⊎ (l ≡ 3))) = omega in
+    elim cases [ inl p ↦ rw p grind_qf | inr rest ↦ elim rest [
+        inl p ↦ rw p grind_qf | inr last ↦ elim last [ inl p ↦ rw p grind_qf | inr p ↦ rw p grind_qf ] ] ]

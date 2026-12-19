@@ -1,0 +1,113 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌/◌, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, ◌^◌
+from native.Bool use leb, ltb
+from native.Nat use pow-suc, mul-le-mul, mul-le-mul_left
+from std.Bool use Bool, cond, false, true, not, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, ◌≡◌
+
+-- Binary32 x in [1,4). raw is its unsigned encoding. x = m / 2^23.
+-- The candidate y represents y / 2^24 in [1/2,1], so the output bits are
+-- y + 0x3e800000. Both endpoints are representable.
+abbrev pub valid : ℕ → Type 0
+valid m = (8388608 ≤ m) × (m < 33554432)
+
+abbrev pub decode : ℕ → ℕ
+decode raw = cond (ltb raw 1073741824) (raw - 1056964608) ((raw - 1065353216) * 2)
+
+pub decode-valid : (raw : ℕ) → 1065353216 ≤ raw → raw < 1082130432 → valid (decode raw)
+decode-valid raw lo hi = grind_qf
+
+-- True iff the exact inverse square root is at or above the lower midpoint.
+abbrev pub cut : ℕ → ℕ → Bool
+cut m y = leb (m * (2 * y - 1) * (2 * y - 1)) (2 ^ 73)
+
+abbrev pub bracket : ℕ → ℕ → Type 0
+bracket m y = (8388608 ≤ y) × (y ≤ 16777216) × (cut m y ≡ true) × (cut m (y + 1) ≡ false)
+
+abbrev pub interval : ℕ → ℕ → ℕ → Type 0
+interval m lo hi = (8388608 ≤ lo) × (lo < hi) × (hi ≤ 16777217) ×
+    (cut m lo ≡ true) × (cut m hi ≡ false)
+
+pub initial : (m : ℕ) → valid m → interval m 8388608 16777217
+initial m h = grind_qf
+
+pub bounded : (m z : ℕ) → m < 33554432 → z < 33554434 → m * z * z < 2 ^ 128
+bounded m z hm hz =
+    let mp : m ≤ 33554432 = omega in
+    let zp : z ≤ 33554434 = omega in
+    omega (mul-le-mul (mul-le-mul mp zp) zp)
+
+-- Squared relative error bound. In the represented units the quantity
+-- m*(2*y)^2 / 2^73 is exactly x times the square of the returned value.
+abbrev pub accurate : ℕ → ℕ → Type 0
+accurate m y =
+    (33554432 * 16777215 * 16777215 ≤ m * (2 * y) * (2 * y)) ×
+    (m * (2 * y) * (2 * y) ≤ 33554432 * 16777217 * 16777217)
+
+scale-sq : (m a b : ℕ) → a ≤ b → m * a * a ≤ m * b * b
+scale-sq m a b h = mul-le-mul (mul-le-mul_left m h) h
+
+pub relative : (m y : ℕ) → valid m → bracket m y → accurate m y
+relative m y range hits =
+    let lo : m * (2 * y - 1) * (2 * y - 1) ≤ 2 ^ 73 = grind_qf hits.2 in
+    let hi : 2 ^ 73 ≤ m * (2 * y + 1) * (2 * y + 1) = grind_qf hits.3 in
+    let lower = scale-sq m (16777215 * (2 * y + 1)) (16777216 * (2 * y)) (omega hits.0) in
+    let first : 33554432 * 16777215 * 16777215 ≤ m * (2 * y) * (2 * y) =
+        omega (lower, mul-le-mul_left (16777215 * 16777215) hi) in
+    let cases : (y ≡ 8388608) ⊎ (8388608 < y) = omega hits.0 in
+    (first, elim cases [
+        inl eq ↦ rw eq (omega range.1)
+      | inr gt ↦
+        let upper = scale-sq m (16777216 * (2 * y)) (16777217 * (2 * y - 1)) (omega gt) in
+        omega (upper, mul-le-mul_left (16777217 * 16777217) lo)
+    ])
+
+-- A nontrivial odd factor cannot divide a power of two. This discharges
+-- ties, including those exactly at a binade boundary, without a tie policy.
+odd-impossible : (n m t : ℕ) → 0 < t → m * (2 * t + 1) ≡ 2 ^ n → ⊥
+odd-impossible zero m t pos h =
+    let nz : 0 < m = grind_qf in
+    absurd (omega (mul-le-mul nz pos))
+odd-impossible (suc n) m t pos h =
+    let even : m ≡ (m / 2) * 2 = omega (pow-suc 2 n) in
+    let next : (m / 2) * (2 * t + 1) ≡ 2 ^ n = omega (rw even at h, pow-suc 2 n) in
+    odd-impossible n (m / 2) t pos next
+
+abbrev pub nearest : ℕ → ℕ → Type 0
+nearest m y =
+    (8388608 ≤ y) × (y ≤ 16777216) ×
+    (m * (2 * y - 1) * (2 * y - 1) < 2 ^ 73) ×
+    (2 ^ 73 < m * (2 * y + 1) * (2 * y + 1))
+
+pub no-tie : (m y : ℕ) → bracket m y → nearest m y
+no-tie m y b =
+    let p : 2 * y - 1 ≡ 2 * (y - 1) + 1 = omega b.0 in
+    let disagree : m * (2 * y - 1) * (2 * y - 1) ≡ 2 ^ 73 → ⊥ =
+        λ eq. odd-impossible 73 (m * (2 * y - 1)) (y - 1) (omega b.0)
+            (rw (← p) eq) in
+    let upper : 2 * (y + 1) - 1 ≡ 2 * y + 1 = omega in
+    (b.0, b.1, grind_qf (disagree, b.2), rw (← upper) (grind_qf b.3))
+
+-- Strictly separated rounding cells. One increasing square suffices.
+pub unique : (m a b : ℕ) → nearest m a → nearest m b → a ≡ b
+unique m a b left right =
+    let split : (a < b) ⊎ (b < a) ⊎ (a ≡ b) = omega in
+    elim split [
+      inl l ↦ absurd (omega (scale-sq m (2 * a + 1) (2 * b - 1) (omega l), left.3, right.2))
+    | inr r ↦ elim r [
+        inl l ↦ absurd (omega (scale-sq m (2 * b + 1) (2 * a - 1) (omega l), right.3, left.2))
+      | inr eq ↦ eq
+    ] ]
+
+abbrev pub answer : ℕ → ℕ → Type 0
+answer x out =
+    (x < 1065353216 → out ≡ 0) × (1082130432 ≤ x → out ≡ 0) ×
+    (1065353216 ≤ x → x < 1082130432 →
+     (1056964608 ≤ out) × (out ≤ 1065353216) × nearest (decode x) (out - 1048576000))
+
+pub encoded : (x y : ℕ) → 1065353216 ≤ x → x < 1082130432 →
+    bracket (decode x) y → answer x (y + 1048576000)
+encoded x y low high h =
+    let back : y + 1048576000 - 1048576000 ≡ y = omega in
+    (λ bad. absurd omega, λ bad. absurd omega,
+     λ _ _. (omega h.0, omega h.1, rw back (no-tie (decode x) y h)))

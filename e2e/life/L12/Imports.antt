@@ -1,0 +1,8 @@
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, ◌-◌, ◌^◌
+from native.Bits use test_bit-bit_and, test_bit-bit_or, test_bit-bit_xor
+pub from native.Bits use test_bit
+from std.Bool use and-eq-true_iff, beq, not
+from native.Bits use test_bit-div-two-pow, test_bit-mod-two-pow, test_bit-mul-two-pow
+from native.Bits use zero-test_bit, one-test_bit, bit_and-one
+from native.Nat use mod-eq_of_lt
+from native.Bits use eq_of_test_bit-eq

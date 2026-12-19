@@ -1,0 +1,89 @@
+use core::simd::u64x4 as V;
+
+#[total]
+#[inline(always)]
+fn load(src: &[u64], y: usize, s: usize) -> (V,V,V)
+    requires { (length src.now ≡ 16384) × (y < 1024) × (s < 4) }
+    ensures { specs.placed src.now y s result }
+{
+    let base = y * 16;
+    let i = base + 4*s;
+    let l = src[base+(4*s+15)%16];
+    let r = src[base+(4*s+4)%16];
+    let a = src[i];
+    let b = src[i+1];
+    let c = src[i+2];
+    let d = src[i+3];
+    (V::from_array([l,a,b,c]), V::from_array([a,b,c,d]), V::from_array([b,c,d,r]))
+}
+
+#[total]
+#[inline(always)]
+fn west(prev: V, v: V) -> V
+    ensures { (k : ℕ) → k < 4 → specs.lane result k ≡ specs.left64 (specs.lane prev k) (specs.lane v k) }
+{
+    (v << V::splat(1)) | (prev >> V::splat(63))
+}
+
+#[total]
+#[inline(always)]
+fn east(v: V, next: V) -> V
+    ensures { (k : ℕ) → k < 4 → specs.lane result k ≡ specs.right64 (specs.lane v k) (specs.lane next k) }
+{
+    (v >> V::splat(1)) | (next << V::splat(63))
+}
+
+#[total]
+#[inline(always)]
+fn network(a: V, b: V, c: V, d: V, e: V, f: V, g: V, h: V, i: V) -> V
+    ensures { (k : ℕ) → k < 4 → specs.lane result k ≡ specs.word (specs.lane a k) (specs.lane b k) (specs.lane c k) (specs.lane d k) (specs.lane e k) (specs.lane f k) (specs.lane g k) (specs.lane h k) (specs.lane i k) }
+{
+    let ab = a ^ b;
+    let gh = g ^ h;
+    let hi1 = (a & b) | (ab & c);
+    let hi2 = (g & h) | (gh & i);
+    let lo1 = ab ^ c;
+    let lo2 = gh ^ i;
+    let sides = d ^ f;
+    let hi3 = d & f;
+    let mix = lo1 ^ lo2;
+    let hi4 = (lo1 & lo2) | (mix & sides);
+    let odd = mix ^ sides;
+    let pass = ((hi1 ^ hi2) ^ (hi3 ^ hi4)) & (odd | e);
+    let over = (hi1 & hi2) | (hi3 & hi4);
+    pass ^ (pass & over)
+}
+
+#[total]
+#[inline(always)]
+fn combine(a:(V,V,V), b:(V,V,V), c:(V,V,V)) -> V
+    ensures { specs.four a b c result }
+{
+    network(west(a.0,a.1),a.1,east(a.1,a.2),west(b.0,b.1),b.1,east(b.1,b.2),west(c.0,c.1),c.1,east(c.1,c.2))
+}
+
+#[total]
+#[inline(always)]
+fn update(src: &[u64], j: usize) -> V
+    requires { (length src.now ≡ 16384) × (j < 4096) }
+    ensures { specs.quad result (specs.tick (specs.pv src.now)) (j * 4) }
+{
+    let a = load(src,(j/4+1023)%1024,j%4);
+    let b = load(src,j/4,j%4);
+    let c = load(src,(j/4+1)%1024,j%4);
+    combine(a,b,c)
+}
+
+#[total]
+fn sweep(src: &[u64], dst: &mut [u64])
+    requires { (length src.now ≡ 16384) × (length dst.old ≡ 16384) }
+    ensures { specs.stored dst.new (specs.tick (specs.pv src.now)) }
+{
+    let mut j = 0usize;
+    while j < 4096 {
+        let line = update(src, j);
+        line.copy_to_slice(&mut dst[j*4..]);
+        j += 1;
+    }
+}
+

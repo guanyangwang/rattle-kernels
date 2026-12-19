@@ -1,0 +1,12 @@
+    if t == 0 {
+        dst.copy_from_slice(src);
+        return;
+    }
+    pack(src, a);
+    let mut count = 0usize;
+    while count < t {
+        sweep(a);
+        count += 1;
+    }
+    unpack(a,dst);
+}

@@ -1,0 +1,4 @@
+    let d = estimate(raw);
+    let y = narrow(m,d);
+    y + 0x3e800000
+}

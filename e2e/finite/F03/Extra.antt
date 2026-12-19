@@ -1,0 +1,620 @@
+
+abbrev pub Small : ℕ → Type 0
+Small n = (8388608 ≤ n) × (n ≤ 16777216)
+
+abbrev pub RoundBand : ℕ → ℕ → ℕ → Type 0
+RoundBand a b q = (2 * a ≤ (2 * q + 1) * b) × (2 * q * b ≤ 2 * a + b)
+
+pub close-div : (a b : ℕ) → 0 < b → RoundBand a b (closest a b)
+close-div a b p = omega only (closest_near a b p)
+
+rescale : (v : Float) (a c b d : ℕ) → 0 < c → a * d ≡ b * c →
+    HasValue v false a c → HasValue v false b d
+rescale (fin sign r e) a c b d cp eq h =
+    (h.0, Nat.eq_of_mul-eq-mul_right c cp _ _ (omega only (ap (λ n. n * d) h.1, ap (λ n. n * down e) eq)))
+rescale (inf _) _ _ _ _ _ _ bot = absurd bot
+rescale (nan _ _ _) _ _ _ _ _ _ bot = absurd bot
+
+abbrev pub Wide : ℕ → Type 0
+Wide n = (4503599627370496 ≤ n) × (n ≤ 9007199254740992)
+
+
+abbrev pub RootBand : ℕ → ℕ → Type 0
+RootBand m r = ((2 * r - 1) * (2 * r - 1) ≤ m * 9671406556917033397649408) ×
+               (m * 9671406556917033397649408 ≤ (2 * r + 1) * (2 * r + 1))
+
+-- Reflect order by monotonicity of squaring. All terms are naturals.
+sq-lt : (a b : ℕ) → a * a < b * b → a < b
+sq-lt a b ab =
+    let s : (a < b) ⊎ (b ≤ a) = omega in
+    elim s [ inl lt ↦ lt | inr ge ↦ absurd (omega only (ab, mul-le-mul ge ge)) ]
+
+sq-le : (a b : ℕ) → a * a ≤ b * b → a ≤ b
+sq-le a b ab = omega only (sq-lt a (b + 1) (omega only ab))
+
+abbrev pub one : Float
+one = fin false 1 (nonnegative 0)
+
+pub unforget : (v : Float) (m d : ℕ) → HasValue (canonicalize v) false m d → HasValue v false m d
+unforget (inf _) _ _ h = absurd h
+unforget (nan _ _ _) _ _ h = absurd h
+unforget (fin _ _ _) _ _ h = h
+
+forget : (v : Float) (m d : ℕ) → HasValue v false m d → HasValue (canonicalize v) false m d
+forget (inf _) _ _ h = absurd h
+forget (nan _ _ _) _ _ h = absurd h
+forget (fin _ _ _) _ _ h = h
+
+abbrev pub Close : ℕ → ℕ → Type 0
+Close m d = Wide d ×
+   (m * (2 * d - 3) * (2 * d - 3) ≤ 2 ^ 131) × (2 ^ 131 < m * (2 * d + 3) * (2 * d + 3))
+
+pub within-one : (m r g : ℕ) → valid m → Wide r → RootBand m r →
+    Wide g → RoundBand (2 ^ 105) r g → Close m g
+within-one m r g h digits square span divs =
+    let a = 2 * g - 3 in
+    let b = 2 * g + 3 in
+    let eq : a + 3 ≡ 2 * g = omega only span.0 in
+    let below : (2 * r + 1) * a ≤ 2 ^ 107 =
+        omega only (digits.0, span.1, divs.1, eq, ap (λ n. n * r) eq) in
+    let low : m * a * a ≤ 2 ^ 131 =
+        omega only (mul-le-mul_right (a * a) square.1, mul-le-mul below below) in
+    let eqb' : b ≡ 2 * g + 3 = omega in
+    let eqr : 2 * r - 1 + 1 ≡ 2 * r = omega only digits.0 in
+    let cases : (r ≡ 4503599627370496) ⊎ (4503599627370496 < r) = omega only digits.0 in
+    let high : 2 ^ 131 < m * b * b =
+      elim cases [
+        inl smallest ↦
+          let ge : 18014398509481985 ≤ b = omega only (rw smallest at divs, eqb') in
+          omega only (mul-le-mul h.0 (mul-le-mul ge ge))
+      | inr larger ↦
+          let above : 2 ^ 107 + 1 ≤ (2 * r - 1) * b =
+              omega only (larger, span.1, divs.0, eqb', ap (λ n. n * r) eqb', ap (λ n. n * b) eqr) in
+          omega only (mul-le-mul_right (b * b) square.0, mul-le-mul above above)
+      ] in
+    (span, low, high)
+
+-- Symmetric margin with a single exceptional midpoint.
+abbrev pub safe : ℕ → Bool
+safe i =
+    let z = 16777215 + 2 * i in
+    eqb i 1450143 || ltb 25165824 (9444732965739303010304 % (z * z))
+
+pub scan : ℕ → ℕ → Bool
+scan zero i = safe i
+scan (suc n) i = scan n (2 * i) && scan n (2 * i + 1)
+
+pub scan-at : (n i j : ℕ) → scan n i ≡ true →
+    i * 2 ^ n ≤ j → j < (i + 1) * 2 ^ n → safe j ≡ true
+unfolding scan
+scan-at zero i j h lo hi = rw (show i j lo hi) at h
+  where
+    show : (i j : ℕ) → i * 2 ^ 0 ≤ j → j < (i + 1) * 2 ^ 0 → i ≡ j
+    show a b small large = omega only (small, large)
+scan-at (suc n) i j h lo hi =
+    let p = pow-suc 2 n in
+    let both = (and-eq-true_iff (scan n (2 * i)) (scan n (2 * i + 1))).0 h in
+    let split : (j < (2 * i + 1) * 2 ^ n) ⊎ ((2 * i + 1) * 2 ^ n ≤ j) = omega in
+    elim split [
+      inl left ↦ scan-at n (2 * i) j both.0 (omega only (rw p at lo)) left
+    | inr right ↦ scan-at n (2 * i + 1) j both.1 right (omega only (rw p at hi))
+    ]
+
+pub all-midpoints : scan 23 0 ≡ true
+unfolding scan
+all-midpoints = refl
+
+pub margin : (j : ℕ) → j ≤ 8388609 → safe j ≡ true
+margin j h =
+    let cases : (j < 8388608) ⊎ (j ≡ 8388608) ⊎ (j ≡ 8388609) = omega only h in
+    elim cases [
+      inl low ↦ scan-at 23 0 j all-midpoints (omega only) low
+    | inr high ↦ elim high [ inl eq ↦ rw eq refl | inr eq ↦ rw eq refl ]
+    ]
+
+pub separated : (m y : ℕ) → (m ≡ 24392134 → ⊥) → 8388608 ≤ y → y ≤ 16777217 →
+    m * (2 * y - 1) * (2 * y - 1) ≤ 2 ^ 73 + 12582912 →
+    m * (2 * y - 1) * (2 * y - 1) + 12582912 < 2 ^ 73
+separated m y except lo hi h =
+    let i = y - 8388608 in
+    let z = 2 * y - 1 in
+    let a : ℕ = 9444732965739303010304 in
+    let sq = z * z in
+    let zz : 16777215 + 2 * i ≡ z = omega only lo in
+    let split : (z ≡ 19677501) ⊎ (25165824 < a % sq) =
+        grind_qf only (zz, rw zz at (margin i (omega only hi))) in
+    elim split [
+      inl special ↦ rw special (grind_qf only (rw special at h, except))
+    | inr safe' ↦
+        let positive : 0 < z = omega only lo in
+        let bound : m ≤ a / sq = (Nat.le-div_iff_mul-le (mul-pos positive positive)).1 (omega only h) in
+        omega only (mul-le-mul_right sq bound, Nat.div-add-mod a sq, safe')
+    ]
+
+pub cast-exact : (m r d y : ℕ) → valid m → Wide r → RootBand m r →
+    Wide d → RoundBand (2 ^ 105) r d → Small y → RoundBand d 536870912 y → bracket m y
+cast-exact m r d y range rwid square dwid rounded-d ysize rounded-y =
+    let split : (m ≡ 24392134) ⊎ (m ≡ 24392134 → ⊥) = omega in
+    elim split [
+      inl special ↦
+        let at-m = rw special at square in
+        let rlo = sq-lt 15359239717668283 (2 * r + 1) (omega only at-m.1) in
+        let rhi = sq-lt (2 * r - 1) 15359239717668285 (omega only at-m.0) in
+        let root : r ≡ 7679619858834142 = omega only (rlo, rhi) in
+        let recip : d ≡ 5282138953875455 = omega only (rw root at rounded-d) in
+        let output : y ≡ 9838750 = omega only (rw recip at rounded-y) in
+        rw (special, output) (grind_qf only)
+    | inr except ↦
+        let h = within-one m r d range rwid square dwid rounded-d in
+        let a = 2 * d - 3 in
+        let l : (2 * y - 1) * 536870912 ≤ a + 3 = omega only (dwid.0, rounded-y.1) in
+        let rgt : 2 * d ≤ (2 * (y + 1) - 1) * 536870912 = omega only rounded-y.0 in
+        let mmax : m ≤ 33554431 = omega only range.1 in
+        let aminus : 6 * a + 9 ≤ 12 * 2 ^ 53 = omega only dwid.1 in
+        let aplus : 12 * d + 9 ≤ 12 * 2 ^ 53 + 9 = omega only dwid.1 in
+        let left : m * (2 * y - 1) * (2 * y - 1) ≤ 2 ^ 73 + 12582912 =
+            omega only (scale-sq m _ _ l, h.1, mul-le-mul mmax aminus) in
+        let right : 2 ^ 73 < m * (2 * (y + 1) - 1) * (2 * (y + 1) - 1) + 12582912 =
+            omega only (scale-sq m _ _ rgt, h.2, mul-le-mul mmax aplus) in
+        let upper = separated m (y + 1) except (omega only ysize.0) (omega only ysize.1) in
+        (ysize.0, ysize.1, grind_qf only (separated m y except ysize.0 (omega only ysize.1) left),
+         grind_qf only (upper, right))
+    ]
+
+abbrev pub Direct : ℕ → Float
+Direct raw = rounded binary32 (div binary64 one
+    (sqrt binary64 (rounded binary64 (canonicalize (of_bits binary32 raw)))))
+
+-- A dyadic equality between the actual input and the reduced mantissa.
+abbrev pub reduced : ℕ → ℕ → ℕ → Type 0
+reduced x a q = (1065353216 ≤ a) × (a < 1082130432) × (62 ≤ q) × (q ≤ 200) ×
+    (count149 x * 2 ^ q * 2 ^ q ≡ decode a * 2 ^ 376)
+
+-- Inside one binade, include its upper endpoint.
+linear-unit : (q y : ℕ) → 8388608 ≤ y → y ≤ 16777216 →
+    count149 (8388608 * q + y) ≡ y * 2 ^ q
+linear-unit q y low high =
+    let a = 8388608 * q + y in
+    let flag : ltb a 8388608 ≡ false = grind_qf in
+    let part : (y < 16777216) ⊎ (y ≡ 16777216) = omega in
+    elim part [
+        inl lt ↦
+            let digit : a / 8388608 ≡ q + 1 = omega in
+            let bias : q + 1 - 1 ≡ q = omega in
+            let mant : 8388608 + a - (q + 1) * 8388608 ≡ y = omega in
+            rw (flag, digit, mant, bias) refl
+      | inr eq ↦
+            let digit : a / 8388608 ≡ q + 2 = omega in
+            let bias : q + 2 - 1 ≡ suc q = omega in
+            let mant : 8388608 + a - (q + 2) * 8388608 ≡ 8388608 = omega in
+            rw (flag, digit, mant, bias, pow-suc 2 q, eq) (omega only)
+    ]
+
+-- At an exact power of two the preceding float has a smaller spacing.
+lower-test : (x q y m : ℕ) → valid m → 62 ≤ q → count149 x * 2 ^ q * 2 ^ q ≡ m * 2 ^ 376 →
+    nearest m y → test_square x (8388608 * q + y - 1) < 2 ^ 449
+lower-test x q y m v pos eq h =
+    let a = 8388608 * q + y in
+    let succ : a - 1 + 1 ≡ a = omega h.0 in
+    let mid = linear-unit q y h.0 h.1 in
+    let split : (8388608 < y) ⊎ (y ≡ 8388608) = omega h.0 in
+    elim split [
+        inl more ↦
+            let off : a - 1 ≡ 8388608 * q + (y - 1) = omega in
+            let prev : count149 (a - 1) ≡ (y - 1) * 2 ^ q =
+                rw off (linear-unit q (y - 1) omega (omega h.1)) in
+            let delta : y - 1 + y ≡ 2 * y - 1 = omega in
+            let s : count149 (a - 1) + count149 a ≡ (2 * y - 1) * 2 ^ q =
+                omega only (prev, mid, ap (λ t. t * 2 ^ q) delta) in
+            rw (succ, s) (omega only (ap (λ t. t * (2 * y - 1) * (2 * y - 1)) eq, h.2))
+      | inr edge ↦
+            let behind : a - 1 ≡ 8388608 * (q - 1) + 16777215 = omega in
+            let prev : count149 (a - 1) ≡ 16777215 * 2 ^ (q - 1) =
+                rw behind (linear-unit (q - 1) 16777215 omega omega) in
+            let back : q ≡ suc (q - 1) = omega in
+            let adj : 2 ^ q ≡ 2 ^ (q - 1) * 2 = ap (λ n. 2 ^ n) back ∙ pow-suc 2 (q - 1) in
+            let s : 2 * (count149 (a - 1) + count149 a) ≡ 33554431 * 2 ^ q =
+                omega only (prev, mid, ap (λ t. t * 2 ^ q) edge, adj) in
+            rw succ (omega only (ap (λ t. count149 x * t * t) s, eq, v.1))
+    ]
+
+upper-test : (x q y m : ℕ) → count149 x * 2 ^ q * 2 ^ q ≡ m * 2 ^ 376 →
+    nearest m y → 2 ^ 449 < test_square x (8388608 * q + y)
+upper-test x q y m eq h =
+    let a = 8388608 * q + y in
+    let mid = linear-unit q y h.0 h.1 in
+    let split : (y < 16777216) ⊎ (y ≡ 16777216) = omega h.1 in
+    elim split [
+        inl less ↦
+            let after : a + 1 ≡ 8388608 * q + (y + 1) = omega in
+            let next : count149 (a + 1) ≡ (y + 1) * 2 ^ q =
+                rw after (linear-unit q (y + 1) (omega h.0) omega) in
+            let s : count149 a + count149 (a + 1) ≡ (2 * y + 1) * 2 ^ q = omega only (mid, next) in
+            rw s (omega only (ap (λ t. t * (2 * y + 1) * (2 * y + 1)) eq, h.3))
+      | inr edge ↦
+            let after : a + 1 ≡ 8388608 * suc q + 8388609 = omega in
+            let next : count149 (a + 1) ≡ 8388609 * 2 ^ suc q =
+                rw after (linear-unit (suc q) 8388609 omega omega) in
+            let s : count149 a + count149 (a + 1) ≡ 33554434 * 2 ^ q =
+                omega only (mid, ap (λ t. t * 2 ^ q) edge, next, pow-suc 2 q) in
+            rw s (omega only (eq, rw edge at h.3))
+    ]
+
+pub finish-full : (x a q v : ℕ) → 0 < x → x < 2139095040 →
+    reduced x a q → answer a v → finite_answer x (8388608 * q + (v - 1048576000))
+finish-full x a q v xl xh h ans =
+    let y = v - 1048576000 in
+    let good = (ans.2 h.0 h.1).2 in
+    let m = decode a in
+    (λ bad. absurd omega, λ bad. absurd omega, λ _ _.
+        (omega good.0, omega (good.1, h.3),
+         lower-test x q y m (decode-valid a h.0 h.1) h.2 h.4 good,
+         upper-test x q y m h.4 good))
+
+-- Normal numbers can be reduced by reading a single exponent bit.
+pub normal-reduce : (x e : ℕ) → 8388608 ≤ x → x < 2139095040 → e ≡ x / 8388608 →
+    reduced x ((128 - e % 2) * 8388608 + x % 8388608) (189 - (e + 1) / 2)
+normal-reduce x e xl xh read =
+    let q = 189 - (e + 1) / 2 in
+    let a = (128 - e % 2) * 8388608 + x % 8388608 in
+    let p = 8388608 + x - x / 8388608 * 8388608 in
+    let m : count149 x ≡ p * 2 ^ (e - 1) = grind_qf in
+    let pow : 2 ^ (e - 1) * 2 ^ q * 2 ^ q ≡ 2 ^ (e - 1 + q + q) =
+        rw (Nat.pow-add 2 (e - 1 + q) q, Nat.pow-add 2 (e - 1) q) refl in
+    let byexp : count149 x * 2 ^ q * 2 ^ q ≡ p * 2 ^ (e - 1 + q + q) =
+        omega only (ap (λ t. t * 2 ^ q * 2 ^ q) m, ap (λ t. p * t) pow) in
+    let parity : (e % 2 ≡ 0) ⊎ (e % 2 ≡ 1) = omega in
+    (omega, omega, omega, omega, elim parity [
+        inl even ↦
+            let red : decode a ≡ 2 * p = grind_qf in
+            let n : e - 1 + q + q ≡ 377 = omega in
+            omega only (red, rw n at byexp)
+      | inr odd ↦
+            let red : decode a ≡ p = grind_qf in
+            let n : e - 1 + q + q ≡ 376 = omega in
+            omega only (red, rw n at byexp)
+    ])
+
+-- A subnormal significand is multiplied by four until it is in [2^23,2^25).
+abbrev pub shifting : ℕ → ℕ → ℕ → Type 0
+shifting x m q = (0 < x) × (x < 8388608) × (0 < m) × (m < 33554432) ×
+    (188 ≤ q) × (count149 x * 2 ^ q * 2 ^ q ≡ m * 2 ^ 376) × (m < 8388608 → q < 200) ×
+    (q ≤ 200) × (8388608 ≤ m → m % 2 ≡ 0)
+
+pub first-shift : (x : ℕ) → 0 < x → x < 8388608 → shifting x x 188
+first-shift x lo hi =
+    let eq : count149 x ≡ x = grind_qf in
+    (lo, hi, lo, omega, omega, omega, λ _. omega, omega, λ impossible. omega)
+
+pub more-shift : (x m q : ℕ) → shifting x m q → m < 8388608 → shifting x (m * 4) (q + 1)
+more-shift x m q old low =
+    let succ : 2 ^ (q + 1) ≡ 2 ^ q * 2 = Nat.pow-add 2 q 1 in
+    let small = old.6 low in
+    let eq : count149 x * 2 ^ (q + 1) * 2 ^ (q + 1) ≡ m * 4 * 2 ^ 376 =
+        rw succ (omega only old.5) in
+    let limit : m * 4 < 8388608 → q + 1 < 200 = λ less.
+        let parts : (q + 1 ≡ 200) ⊎ (q + 1 < 200) = omega in
+        elim parts [
+          inl edge ↦
+            let val : count149 x ≡ x = grind_qf only old.1 in
+            absurd (omega only (less, old.0, val, rw edge at eq))
+        | inr done ↦ done ] in
+    (old.0, old.1, omega old.2, omega, omega old.4, eq, limit, omega, λ _. omega)
+
+pub sub-reduce : (x m q : ℕ) → shifting x m q → 8388608 ≤ m →
+    reduced x (cond (ltb m 16777216) (1056964608 + m) (1065353216 + m / 2)) q
+sub-reduce x m q h done =
+    let a = cond (ltb m 16777216) (1056964608 + m) (1065353216 + m / 2) in
+    let eq : decode a ≡ m = grind_qf only (done, h.3, h.8 done) in
+    (grind_qf, grind_qf h.3, omega h.4, h.7, rw eq h.5)
+
+-- F03 is a direct binary64 algorithm. The reduction exists only in its proof.
+sub-exists : (fuel x m q : ℕ) → 200 ≤ q + fuel → shifting x m q →
+    (a : ℕ) × (k : ℕ) × reduced x a k
+sub-exists zero x m q left h =
+    let done : 8388608 ≤ m = grind_qf only (left, h.6) in
+    (_, q, sub-reduce x m q h done)
+sub-exists (suc n) x m q left h =
+    let split : (m < 8388608) ⊎ (8388608 ≤ m) = omega in
+    elim split [
+        inl more ↦ sub-exists n x (m * 4) (q + 1) omega (more-shift x m q h more)
+      | inr done ↦ (_, q, sub-reduce x m q h done) ]
+
+reduce-exists : (x : ℕ) → 0 < x → x < 2139095040 → (a : ℕ) × (q : ℕ) × reduced x a q
+reduce-exists x pos hi =
+    let split : (x < 8388608) ⊎ (8388608 ≤ x) = omega in
+    elim split [
+      inl tiny ↦ sub-exists 12 x x 188 omega (first-shift x pos tiny)
+    | inr usual ↦ (_, _, normal-reduce x (x / 8388608) usual hi refl) ]
+
+p2 : (n : ℕ) → 0 < 2 ^ n
+p2 n = Nat.pow-le-pow_right {n = 2} omega {i = 0} omega
+
+p2-bound : (a b : ℕ) → a ≤ b → 2 ^ a ≤ 2 ^ b
+p2-bound a b le = Nat.pow-le-pow_right omega le
+
+read-full : (x : ℕ) → x < 2139095040 →
+    HasValue (of_bits binary32 x) false (count149 x) (2 ^ 149)
+read-full x hi =
+    let sign : leb 2147483648 x ≡ false = grind_qf in
+    let cases : (x < 8388608) ⊎ (8388608 ≤ x) = omega in
+    elim cases [
+      inl tiny ↦
+        let exp : x % 2147483648 / 8388608 ≡ 0 = omega in
+        let mant : x % 8388608 ≡ x = omega in
+        let val : count149 x ≡ x * 2 ^ 0 = grind_qf in
+        rw (sign, exp, mant, val) (odd_sign 24 false x 0 149)
+    | inr usual ↦
+        let e = x / 8388608 - 1 in
+        let exp : x % 2147483648 / 8388608 ≡ suc e = omega in
+        let finite : eqb (suc e) 255 ≡ false = grind_qf in
+        let flag : ltb x 8388608 ≡ false = grind_qf in
+        let mant : 8388608 + x - x / 8388608 * 8388608 ≡ 8388608 + x % 8388608 = omega in
+        rw (sign, exp, finite, flag, mant) (odd_sign 24 false (8388608 + x % 8388608) e 149) ]
+
+full-promote : (v : Float) (x : ℕ) → x < 2139095040 → HasValue v false (count149 x) (2 ^ 149) →
+    HasValue (rounded binary64 v) false (count149 x) (2 ^ 149)
+full-promote (inf _) _ _ h = absurd h
+full-promote (nan _ _ _) _ _ h = absurd h
+full-promote (fin true _ _) _ _ h = absurd (grind_qf only h.0)
+full-promote (fin false n e) x hi h =
+    let k = x / 8388608 - 1 in
+    let f = cond (ltb x 8388608) x (8388608 + x - x / 8388608 * 8388608) in
+    let val : count149 x ≡ f * 2 ^ k =
+        let parts : (x < 8388608) ⊎ (8388608 ≤ x) = omega in
+        elim parts [
+          inl tiny ↦
+            let eq : k ≡ 0 = omega in
+            rw eq (grind_qf)
+        | inr usual ↦ grind_qf ] in
+    let a = n * up e in
+    let b = down e in
+    let p = down_pos e in
+    let short : f < 16777216 = grind_qf in
+    let limit : f * 2 ^ (k + 925) < 2 ^ 2098 =
+        omega only (mul-le-mul (let z : f ≤ 16777216 = omega in z) (p2-bound (k + 925) 1178 omega)) in
+    let eq : a * 2 ^ 1074 ≡ f * 2 ^ (k + 925) * b =
+        rw (Nat.pow-add 2 k 925) (omega only (rw val at h.1)) in
+    let v = round_exact binary64 false a b f (k + 925) p (omega only short) limit eq in
+    rescale _ _ _ _ _ p h.1 v
+
+-- Quantization in one normal binade, with a separate exact upper endpoint.
+quant64 : (a b k u v : ℕ) → 0 < b → 0 < k → k ≤ 1200 → 0 < v →
+    2 ^ 52 * v ≤ u → u ≤ 2 ^ 53 * v →
+    a * 2 ^ 1074 * v ≡ u * (b * 2 ^ k) →
+    (z : ℕ) × Wide z × RoundBand u v z × HasValue (round binary64 false a b) false (z * 2 ^ k) (2 ^ 1074)
+quant64 a b k u v bp kp max vp low high eq =
+    let n = a * 2 ^ 1074 in
+    let den = b * 2 ^ k in
+    let positive = mul-pos bp (p2 k) in
+    let safe : 2 ^ 53 * 2 ^ k < 2 ^ 2098 =
+        omega only (p2-bound k 1200 max) in
+    let side : (u ≡ 2 ^ 53 * v) ⊎ (u < 2 ^ 53 * v) = omega only high in
+    elim side [
+      inl endpoint ↦
+        let num : n ≡ 2 ^ 53 * 2 ^ k * b =
+            Nat.eq_of_mul-eq-mul_right v vp _ _ (omega only (rw endpoint at eq)) in
+        let up : 2 ^ (k + 1) ≡ 2 ^ k * 2 = Nat.pow-add 2 k 1 in
+        let exact = round_exact binary64 false a b (2 ^ 52) (k + 1) bp omega
+            (omega only (up,safe)) (omega only (num,ap (λ t. b * t) up)) in
+        (2 ^ 53,(omega,omega),omega only endpoint,
+            rescale _ _ _ _ _ bp num exact)
+    | inr below ↦
+        let le : 2 ^ 52 * den ≤ n =
+            Nat.le_of_mul-le-mul_right (omega only (eq, mul-le-mul_right den low)) vp in
+        let lt : n < 2 ^ 53 * den =
+            Nat.lt_of_mul-lt-mul_right v (omega only (eq, Nat.mul-lt-mul_of_pos_right below positive)) in
+        let j = k + 52 in
+        let lo : 2 ^ j ≤ n / b =
+            (Nat.le-div_iff_mul-le bp).1 (rw (Nat.pow-add 2 k 52) (omega only le)) in
+        let hi : n / b < 2 ^ suc j =
+            (Nat.div-lt_iff_lt-mul bp).1 (rw (pow-suc 2 j,Nat.pow-add 2 k 52) (omega only lt)) in
+        let size-h = size_exact (n / b) j lo hi in
+        let shift : size (n / b) - 53 ≡ k = omega only size-h in
+        let z = kept 53 n b in
+        let span : Wide z = (kept-ge 53 n b omega (omega only (shift,kp)),kept-le 53 n b) in
+        let form : z ≡ closest u v = rw shift (closest_same n den u v positive vp eq) in
+        let final : units binary64 false z k ≡ round binary64 false a b =
+            ap (units binary64 false z) (sym shift) in
+        (z,span,rw form (close-div u v vp),rw (← final) (units_val binary64 false z k
+            (omega only (safe,mul-le-mul_right (2 ^ k) span.1))))
+    ]
+
+-- Quantization in one normal binade, with a separate exact upper endpoint.
+quant32 : (a b k u v : ℕ) → 0 < b → 0 < k → k ≤ 200 → 0 < v →
+    2 ^ 23 * v ≤ u → u ≤ 2 ^ 24 * v →
+    a * 2 ^ 149 * v ≡ u * (b * 2 ^ k) →
+    (z : ℕ) × Small z × RoundBand u v z × HasValue (round binary32 false a b) false (z * 2 ^ k) (2 ^ 149)
+quant32 a b k u v bp kp max vp low high eq =
+    let n = a * 2 ^ 149 in
+    let den = b * 2 ^ k in
+    let positive = mul-pos bp (p2 k) in
+    let safe : 2 ^ 24 * 2 ^ k < 2 ^ 277 =
+        omega only (p2-bound k 200 max) in
+    let side : (u ≡ 2 ^ 24 * v) ⊎ (u < 2 ^ 24 * v) = omega only high in
+    elim side [
+      inl endpoint ↦
+        let num : n ≡ 2 ^ 24 * 2 ^ k * b =
+            Nat.eq_of_mul-eq-mul_right v vp _ _ (omega only (rw endpoint at eq)) in
+        let up : 2 ^ (k + 1) ≡ 2 ^ k * 2 = Nat.pow-add 2 k 1 in
+        let exact = round_exact binary32 false a b (2 ^ 23) (k + 1) bp omega
+            (omega only (up,safe)) (omega only (num,ap (λ t. b * t) up)) in
+        (2 ^ 24,(omega,omega),omega only endpoint,
+            rescale _ _ _ _ _ bp num exact)
+    | inr below ↦
+        let le : 2 ^ 23 * den ≤ n =
+            Nat.le_of_mul-le-mul_right (omega only (eq, mul-le-mul_right den low)) vp in
+        let lt : n < 2 ^ 24 * den =
+            Nat.lt_of_mul-lt-mul_right v (omega only (eq, Nat.mul-lt-mul_of_pos_right below positive)) in
+        let j = k + 23 in
+        let lo : 2 ^ j ≤ n / b =
+            (Nat.le-div_iff_mul-le bp).1 (rw (Nat.pow-add 2 k 23) (omega only le)) in
+        let hi : n / b < 2 ^ suc j =
+            (Nat.div-lt_iff_lt-mul bp).1 (rw (pow-suc 2 j,Nat.pow-add 2 k 23) (omega only lt)) in
+        let size-h = size_exact (n / b) j lo hi in
+        let shift : size (n / b) - 24 ≡ k = omega only size-h in
+        let z = kept 24 n b in
+        let span : Small z = (kept-ge 24 n b omega (omega only (shift,kp)),kept-le 24 n b) in
+        let form : z ≡ closest u v = rw shift (closest_same n den u v positive vp eq) in
+        let final : units binary32 false z k ≡ round binary32 false a b =
+            ap (units binary32 false z) (sym shift) in
+        (z,span,rw form (close-div u v vp),rw (← final) (units_val binary32 false z k
+            (omega only (safe,mul-le-mul_right (2 ^ k) span.1))))
+    ]
+
+-- The integer used internally by IEEE square root is a scaled square.
+radicand : (x m q k : ℕ) → 62 ≤ q → q ≤ 200 → k + q ≡ 1147 →
+    count149 x * 2 ^ q * 2 ^ q ≡ m * 2 ^ 376 →
+    count149 x * 2 ^ 4393 ≡ m * 2 ^ 83 * (2 ^ k * 2 ^ 1196) * (2 ^ k * 2 ^ 1196)
+radicand x m q k lo hi sum eq =
+    let offset : 2 ^ k * 2 ^ q ≡ 2 ^ 1147 = sym (Nat.pow-add 2 k q) ∙ ap (λ n. 2 ^ n) sum in
+    let pos = mul-pos (p2 q) (p2 q) in
+    Nat.eq_of_mul-eq-mul_right (2 ^ q * 2 ^ q) pos _ _
+        (omega only (eq, ap (λ t. m * t * t) offset))
+
+abbrev pub RootOut : ℕ → ℕ → Float → Type 0
+RootOut m k v = (r : ℕ) × Wide r × RootBand m r × HasValue v false (r * 2 ^ k) (2 ^ 1074)
+
+-- P is a power of two. The low bit used for rounding the integer root
+-- distinguishes an exact square from a strict lower bound.
+root-limits : (m n c p : ℕ) → valid m → 0 < p →
+    n ≡ m * 2 ^ 83 * p * p → c * c ≤ n → n < (c + 1) * (c + 1) →
+    (2 ^ 53 * p ≤ c) × (c < 2 ^ 54 * p)
+root-limits m n c p range pos eq below above =
+    let lo = mul-le-mul_right (p * p) range.0 in
+    let hi = Nat.mul-lt-mul_of_pos_right range.1 (mul-pos pos pos) in
+    (omega only (sq-lt (2 ^ 53 * p) (c + 1) (omega only (lo,eq,above))),
+     sq-lt c (2 ^ 54 * p) (omega only (hi,eq,below)))
+
+root-interval : (m n c p r : ℕ) → Wide r → 0 < p →
+    n ≡ m * 2 ^ 83 * p * p → c * c ≤ n → n < (c + 1) * (c + 1) →
+    RoundBand (2 * c + cond (eqb (c * c) n) 0 1) (4 * p) r → RootBand m r
+root-interval m n c p r h pos eq below above band =
+    let back : 2 * r - 1 + 1 ≡ 2 * r = omega only h.0 in
+    let small : (2 * r - 1) * p ≤ c = grind_qf only (ap (λ t. t * p) back, band.1) in
+    let big : (c + 1 ≤ (2 * r + 1) * p) ⊎
+        ((c ≤ (2 * r + 1) * p) × (c * c ≡ n)) = grind_qf only band.0 in
+    let pp = mul-pos pos pos in
+    (Nat.le_of_mul-le-mul_right (omega only (eq,below,mul-le-mul small small)) pp,
+     Nat.le_of_mul-le-mul_right (elim big [
+       inl before ↦ omega only (eq,above,mul-le-mul before before)
+     | inr (upto,exact) ↦ omega only (eq,exact,mul-le-mul upto upto)
+     ]) pp)
+
+rounded-scaled : (m n k : ℕ) → valid m → 0 < k → k ≤ 1200 →
+    n ≡ m * 2 ^ 83 * (2 ^ k * 2 ^ 1196) * (2 ^ k * 2 ^ 1196) →
+    RootOut m k (round binary64 false (root_twice n) (2 ^ 2272))
+rounded-scaled m n k range kp mx eq =
+    let p = 2 ^ k * 2 ^ 1196 in
+    let pp : 0 < p = omega only (p2 k) in
+    let c = root_below (size n) n in
+    let a = root_twice n in
+    let (below,above) = whole_part n in
+    let size-h = root-limits m n c p range pp eq below above in
+    let lo : 2 ^ 52 * (4 * p) ≤ a = omega only size-h.0 in
+    let hi : a ≤ 2 ^ 53 * (4 * p) = grind_qf only size-h.1 in
+    let (r,digits,near,value) = quant64 a (2 ^ 2272) k a (4 * p) omega kp mx
+        (omega only pp) lo hi (omega only) in
+    (r,digits,root-interval m n c p r digits pp eq below above near,value)
+
+scaled-root : (v : Float) (x m q k : ℕ) → valid m → 62 ≤ q → q ≤ 200 → k + q ≡ 1147 →
+    count149 x * 2 ^ q * 2 ^ q ≡ m * 2 ^ 376 → HasValue v false (count149 x) (2 ^ 149) →
+    RootOut m k (sqrt binary64 v)
+scaled-root (inf _) _ _ _ _ _ _ _ _ _ h = absurd h
+scaled-root (nan _ _ _) _ _ _ _ _ _ _ _ _ h = absurd h
+scaled-root (fin true _ _) _ _ _ _ _ _ _ _ _ h = absurd (grind_qf only h.0)
+scaled-root (fin false zero e) x m q k range lo hi sum eq h =
+    let p : 0 < count149 x = grind_qf only (range.0,eq) in
+    absurd (omega only (h.1, mul-pos p (down_pos e)))
+scaled-root (fin false (suc n) e) x m q k range lo hi sum eq h =
+    let z : suc n * up e * 2 ^ 4542 / down e ≡ count149 x * 2 ^ 4393 =
+        Nat.div-eq_of_eq-mul_left (down_pos e) (omega only h.1) in
+    rw z (rounded-scaled m _ k range omega omega (radicand x m q k lo hi sum eq))
+
+-- Reciprocal in units 2^(j-1074). The product of the two scales is fixed.
+abbrev pub DivOut : ℕ → ℕ → Float → Type 0
+DivOut r j v =
+    (d : ℕ) × Wide d × RoundBand (2 ^ 105) r d × HasValue v false (d * 2 ^ j) (2 ^ 1074)
+
+scaled-div : (v : Float) (r k j : ℕ) → Wide r → k + j ≡ 2043 → 0 < j → j ≤ 1200 →
+    HasValue v false (r * 2 ^ k) (2 ^ 1074) → DivOut r j (div binary64 one v)
+scaled-div (inf _) _ _ _ _ _ _ _ h = absurd h
+scaled-div (nan _ _ _) _ _ _ _ _ _ _ h = absurd h
+scaled-div (fin true _ _) _ _ _ _ _ _ _ h = absurd (grind_qf only h.0)
+scaled-div (fin false n e) r k j digits sum jp mx h =
+    let a = down e in
+    let b = n * up e in
+    let pa = down_pos e in
+    let pr : 0 < r = omega only digits.0 in
+    let pb : 0 < b = omega only (h.1,mul-pos (mul-pos pr (p2 k)) pa) in
+    let nz : eqb n 0 ≡ false = grind_qf only pb in
+    let pow : 2 ^ k * 2 ^ j ≡ 2 ^ 2043 = sym (Nat.pow-add 2 k j) ∙ ap (λ t. 2 ^ t) sum in
+    let eq : a * 2 ^ 1074 * r ≡ 2 ^ 105 * (b * 2 ^ j) =
+        Nat.eq_of_mul-eq-mul_right (2 ^ k) (p2 k) _ _ (omega only (h.1,ap (λ t. t * b) pow)) in
+    let val = quant64 a b j (2 ^ 105) r pb jp mx pr (omega only digits.1) (omega only digits.0) eq in
+    let aa : 1 * up (nonnegative 0) * down e ≡ a = omega only in
+    let bb : n * up e * down (nonnegative 0) ≡ b = omega only in
+    rw (nz,aa,bb) val
+
+abbrev pub FinalOut : ℕ → ℕ → Float → Type 0
+FinalOut d q v = (y : ℕ) × Small y × RoundBand d 536870912 y × HasValue v false (y * 2 ^ q) (2 ^ 149)
+
+scaled-narrow : (v : Float) (d q : ℕ) → Wide d → 62 ≤ q → q ≤ 200 →
+    HasValue v false (d * 2 ^ (q + 896)) (2 ^ 1074) → FinalOut d q (rounded binary32 v)
+scaled-narrow (inf _) _ _ _ _ _ h = absurd h
+scaled-narrow (nan _ _ _) _ _ _ _ _ h = absurd h
+scaled-narrow (fin true _ _) _ _ _ _ _ h = absurd (grind_qf only h.0)
+scaled-narrow (fin false n e) d q digits lo hi h =
+    let a = n * up e in
+    let b = down e in
+    let eq : a * 2 ^ 149 * 536870912 ≡ d * (b * 2 ^ q) =
+        omega only (rw (Nat.pow-add 2 q 896) at h.1) in
+    quant32 a b q d 536870912 (down_pos e) omega hi omega digits.0 digits.1 eq
+
+-- Recover the output encoding. Handle a rounded power of two explicitly.
+pack-inner : (q y : ℕ) → 8388608 ≤ y → y < 16777216 →
+    (size (y * 2 ^ q) - 24) * 8388608 + y * 2 ^ q / 2 ^ (size (y * 2 ^ q) - 24) ≡
+        8388608 * q + y
+pack-inner q y lo hi =
+    let j = q + 23 in
+    let left : 2 ^ j ≤ y * 2 ^ q = rw (Nat.pow-add 2 q 23) (omega only (mul-le-mul_right (2 ^ q) lo)) in
+    let right : y * 2 ^ q < 2 ^ suc j = rw (pow-suc 2 j,Nat.pow-add 2 q 23)
+        (omega only (Nat.mul-lt-mul_of_pos_right hi (p2 q))) in
+    let exp : size (y * 2 ^ q) - 24 ≡ q = omega only (size_exact _ j left right) in
+    let digits : y * 2 ^ q / 2 ^ q ≡ y = Nat.div-eq_of_eq-mul_left (p2 q) (omega only) in
+    rw (exp,digits) (omega only)
+
+pack-scaled : (v : Float) (q y : ℕ) → Small y → HasValue v false (y * 2 ^ q) (2 ^ 149) →
+    to_bits binary32 v ≡ 8388608 * q + y
+pack-scaled (inf _) _ _ _ h = absurd h
+pack-scaled (nan _ _ _) _ _ _ h = absurd h
+pack-scaled (fin s n e) q y span h =
+    let z : n * up e * 2 ^ 149 / down e ≡ y * 2 ^ q =
+        Nat.div-eq_of_eq-mul_left (down_pos e) h.1 in
+    let cases : (y < 16777216) ⊎ (y ≡ 16777216) = omega only span.1 in
+    rw (h.0,z) (elim cases [
+        inl ordinary ↦ omega only (pack-inner q y span.0 ordinary)
+      | inr edge ↦
+        let shifted : y * 2 ^ q ≡ 8388608 * 2 ^ suc q =
+            omega only (pow-suc 2 q,ap (λ t. t * 2 ^ q) edge) in
+        rw shifted (omega only (edge,pack-inner (suc q) 8388608 omega omega)) ])
+
+pub all-direct : (raw bits : ℕ) → 0 < raw → raw < 2139095040 → bits < 2 ^ 32 →
+    canonicalize (of_bits binary32 bits) ≡ Direct raw → finite_answer raw bits
+all-direct raw bits lo hi ub eq =
+    let (a,q,h) = reduce-exists raw lo hi in
+    let m = decode a in
+    let valid-m = decode-valid a h.0 h.1 in
+    let input = full-promote _ raw hi (forget _ _ _ (read-full raw hi)) in
+    let k = 1147 - q in
+    let (r,rad,sq,rv) = scaled-root _ raw m q k valid-m h.2 h.3 (omega only h.3) h.4 input in
+    let (d,digits,band,val) = scaled-div _ r k (q + 896) rad (omega only h.3) omega (omega only h.3) rv in
+    let (y,span,roundy,final) = scaled-narrow _ d q digits h.2 h.3 val in
+    let checked = cast-exact m r d y valid-m rad sq digits band span roundy in
+    let read : HasValue (of_bits binary32 bits) false (y * 2 ^ q) (2 ^ 149) =
+        unforget _ _ _ (rw eq final) in
+    let rep : bits ≡ 8388608 * q + y =
+        sym (to_bits-of_bits binary32 bits ub) ∙ pack-scaled _ q y span read in
+    let ans = encoded a y h.0 h.1 checked in
+    let z : y + 1048576000 - 1048576000 ≡ y = omega in
+    rw rep (rw z at (finish-full raw a q _ lo hi h ans))
